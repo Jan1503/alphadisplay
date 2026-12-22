@@ -27,7 +27,7 @@ jobs:
         run: |
           fft=.pio/libdeps/tinypico/arduinoFFT/src
           g++ -std=c++17 -O1 -Wall -fsanitize=address,undefined -fno-sanitize-recover=all -I$fft \
-            test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp $fft/arduinoFFT.cpp -o logic_test
+            test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp $fft/arduinoFFT.cpp -o logic_test
           ./logic_test
       - uses: actions/upload-artifact@v4
         with:

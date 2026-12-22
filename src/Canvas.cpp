@@ -42,6 +42,44 @@ void Canvas::drawBar(int col, int height, int peak) {
   if (peak > 0) setStep(col, peak - 1);
 }
 
+void Canvas::drawLevel(int row, int halves) {
+  if (row < 0 || row >= ROWS) return;
+  for (int c = 0; c < COLS; c++) {
+    if (halves > 2 * c) cell[row * COLS + c] |= SEG_LEFT_UP | SEG_LEFT_LOW;
+    if (halves > 2 * c + 1) cell[row * COLS + c] |= SEG_VERT_UP | SEG_VERT_LOW;
+  }
+}
+
+void Canvas::plot(float x, float y) {
+  struct Spot {
+    float x, y;
+    uint16_t segment;
+  };
+  static constexpr Spot SPOTS[] = {
+      {0.50f, 0.00f, SEG_TOP},          {0.50f, 1.00f, SEG_BOTTOM},
+      {0.00f, 0.25f, SEG_LEFT_UP},      {0.00f, 0.75f, SEG_LEFT_LOW},
+      {1.00f, 0.25f, SEG_RIGHT_UP},     {1.00f, 0.75f, SEG_RIGHT_LOW},
+      {0.25f, 0.50f, SEG_MID_LEFT},     {0.75f, 0.50f, SEG_MID_RIGHT},
+      {0.50f, 0.25f, SEG_VERT_UP},      {0.50f, 0.75f, SEG_VERT_LOW},
+      {0.25f, 0.25f, SEG_DIAG_LEFT_UP}, {0.25f, 0.75f, SEG_DIAG_LEFT_LOW},
+      {0.75f, 0.25f, SEG_DIAG_RIGHT_UP}, {0.75f, 0.75f, SEG_DIAG_RIGHT_LOW}};
+  if (!(x >= 0.0f && x < COLS && y >= 0.0f && y < ROWS)) return;
+  const int col = static_cast<int>(x);
+  const int row = static_cast<int>(y);
+  uint16_t best = 0;
+  float bestDistance = 1e9f;
+  for (const Spot& s : SPOTS) {
+    const float dx = x - col - s.x;
+    const float dy = (y - row - s.y) * 1.6f;  // digits are taller than wide
+    const float distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = s.segment;
+    }
+  }
+  cell[row * COLS + col] |= best;
+}
+
 int layoutText(const char* text, uint16_t* cells, int maxCells) {
   int n = 0;
   for (; *text; text++) {

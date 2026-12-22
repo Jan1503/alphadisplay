@@ -35,6 +35,8 @@ constexpr uint32_t DISP_GAP_US = 15;
 // Default, adjustable in the web UI. Dimmed because of a weak power supply.
 constexpr uint8_t DISP_BRIGHTNESS = 80;  // 0..255
 
+constexpr uint8_t NIGHT_BRIGHTNESS = 15;   // default for the night mode
+
 constexpr uint32_t UI_FRAME_MS = 20;  // 50 frames/s
 
 // ---- Scrolling text ---------------------------------------------------------
@@ -45,12 +47,15 @@ constexpr uint32_t SCROLL_STEP_MS = 300;
 constexpr uint32_t DECRYPT_MS = 900;           // duration of the decrypt transition
 constexpr uint32_t TITLE_MIN_MS = 5000;        // title overlay on a new track;
 constexpr uint32_t TITLE_MAX_MS = 12000;       // long titles scroll through once
+constexpr uint32_t VOLUME_MS = 2000;           // volume overlay
 constexpr uint32_t METADATA_SETTLE_MS = 250;   // title and artist arrive separately
 
 constexpr uint16_t VISUAL_CHANGE_S = 60;       // default time between visuals
 
 // ---- Idle -------------------------------------------------------------------
 constexpr uint32_t IDLE_AFTER_MS = 20000;      // then clock instead of hint or title
+constexpr uint32_t CLOCK_MS = 30000;           // clock and screensavers take turns
+constexpr uint32_t SAVER_MS = 60000;
 constexpr uint32_t SETUP_ALTERNATE_MS = 8000;  // alternates with the WiFi hint
 constexpr uint32_t ADDRESS_MS = 10000;         // show the address after connecting
 constexpr uint32_t TICKER_STEP_MS = 180;

@@ -1,6 +1,7 @@
 #include "Effects.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,6 +34,44 @@ void decrypt(Canvas& canvas, uint32_t elapsedMs, uint32_t durationMs, uint32_t s
     const uint32_t pick = mix(id + elapsedMs / GLYPH_MS);
     canvas.cell[i] = FONT[static_cast<uint8_t>(GLYPHS[pick % (sizeof(GLYPHS) - 1)])];
   }
+}
+
+void splitFlap(Canvas& canvas, uint32_t elapsedMs) {
+  static const char ORDER[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  constexpr int COUNT = sizeof(ORDER) - 1;
+  constexpr uint32_t FLIP_MS = 50;
+  constexpr uint32_t COL_MS = 30, ROW_MS = 80;
+  constexpr uint16_t UPPER = SEG_TOP | SEG_LEFT_UP | SEG_RIGHT_UP | SEG_VERT_UP |
+                             SEG_DIAG_LEFT_UP | SEG_DIAG_RIGHT_UP | SEG_MID_LEFT | SEG_MID_RIGHT;
+  if (elapsedMs >= FLAP_MS) return;
+  for (int i = 0; i < ROWS * COLS; i++) {
+    const uint16_t target = canvas.cell[i];
+    if (!target) continue;
+    const uint32_t start = (i % COLS) * COL_MS + (i / COLS) * ROW_MS;
+    const int flips = 8 + mix(i + 1) % 12;  // ends at 450 + 320 + 19 * 50 ms at the latest
+    const int done = elapsedMs < start ? 0 : (elapsedMs - start) / FLIP_MS;
+    if (done >= flips) continue;
+    int last = mix(target) % COUNT;  // other characters flip through some letters, too
+    for (int k = 0; k < COUNT; k++) {
+      if (FONT[static_cast<uint8_t>(ORDER[k])] == (target & ~SEG_DOT)) last = k;
+    }
+    const auto card = [&](int left) {
+      return left <= 0 ? target : FONT[static_cast<uint8_t>(ORDER[(last - left + 2 * COUNT) % COUNT])];
+    };
+    const uint16_t now = elapsedMs < start ? 0 : card(flips - done);
+    const uint16_t next = card(flips - done - 1);
+    // Second half of a flip: the upper half already shows the next card
+    const bool falling = elapsedMs >= start && (elapsedMs - start) % FLIP_MS >= FLIP_MS / 2;
+    canvas.cell[i] = falling ? (next & UPPER) | (now & ~UPPER) : now;
+  }
+}
+
+void drawVolume(Canvas& canvas, int percent) {
+  char text[16];
+  snprintf(text, sizeof(text), "VOLUME %d%%", percent);
+  canvas.clear();
+  canvas.drawCentered(0, text);
+  for (int row = 2; row < 4; row++) canvas.drawLevel(row, (percent * 2 * COLS + 50) / 100);
 }
 
 void drawBoot(Canvas& canvas, uint32_t elapsedMs) {

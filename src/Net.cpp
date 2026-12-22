@@ -202,7 +202,7 @@ void sendState() {
   char title[app::TRACK_TEXT], artist[app::TRACK_TEXT];
   app::getTrack(title, artist);
   String json;
-  json.reserve(900);
+  json.reserve(1100);
   json += "{\"brightness\":";
   json += s.brightness;
   json += ",\"visuals\":";
@@ -213,6 +213,20 @@ void sendState() {
   json += s.showTitle ? "true" : "false";
   json += ",\"clock\":";
   json += s.showClock ? "true" : "false";
+  json += ",\"volume\":";
+  json += s.showVolume ? "true" : "false";
+  json += ",\"flap\":";
+  json += s.flap ? "true" : "false";
+  json += ",\"savers\":";
+  json += s.savers;
+  json += ",\"night\":";
+  json += static_cast<int>(s.night);
+  json += ",\"nightBrightness\":";
+  json += s.nightBrightness;
+  json += ",\"nightFrom\":";
+  json += s.nightFrom;
+  json += ",\"nightTo\":";
+  json += s.nightTo;
   json += ",\"ticker\":";
   appendJson(json, s.ticker);
   json += ",\"playing\":";
@@ -251,6 +265,15 @@ void handleSet() {
   if (server.hasArg("change")) s.changeSeconds = constrain(server.arg("change").toInt(), 10, 3600);
   if (server.hasArg("title")) s.showTitle = server.arg("title") == "1";
   if (server.hasArg("clock")) s.showClock = server.arg("clock") == "1";
+  if (server.hasArg("volume")) s.showVolume = server.arg("volume") == "1";
+  if (server.hasArg("flap")) s.flap = server.arg("flap") == "1";
+  if (server.hasArg("savers")) s.savers = server.arg("savers").toInt() & 0xFF;
+  if (server.hasArg("night")) s.night = static_cast<Night>(constrain(server.arg("night").toInt(), 0, 2));
+  if (server.hasArg("nightBrightness")) {
+    s.nightBrightness = constrain(server.arg("nightBrightness").toInt(), 5, 255);
+  }
+  if (server.hasArg("nightFrom")) s.nightFrom = constrain(server.arg("nightFrom").toInt(), 0, 1439);
+  if (server.hasArg("nightTo")) s.nightTo = constrain(server.arg("nightTo").toInt(), 0, 1439);
   if (server.hasArg("ticker")) copyUtf8(s.ticker, server.arg("ticker").c_str(), sizeof(s.ticker));
   settingsSet(s);
   sendState();
@@ -260,6 +283,7 @@ void handleAction() {
   if (!allowed()) return;
   const String action = server.arg("do");
   if (action == "next") app::nextVisual = true;
+  if (action == "saver") app::nextSaver = true;
   if (action == "ticker") app::tickerRequest = true;
   server.send(204);
 }

@@ -11,11 +11,19 @@ nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 ## Features
 
 - **Bluetooth audio** (A2DP) played through a MAX98357A I2S amplifier
-- **Four visuals** that take turns: bars, mirrored bars, waveform and dancing peaks
+- **Eight visuals** that take turns: bars, mirrored bars, waveform, dancing peaks, bass rings,
+  a stereo level meter, a waterfall and fireworks on the beat
+- **Seven screensavers** without music: Matrix rain, starfield, snake, fire, Game of Life,
+  a big clock and animated ASCII art
+- **Volume display** when the phone changes the volume
+- **Night mode** that dims the display or turns it off
 - **Track info** with title, artist and album; long texts scroll, umlauts and accents are converted
-- **Text effects**: a boot animation and a "decrypt" transition between screens
+- **Text effects**: a boot animation, a "decrypt" transition between screens and titles that flip in
+  like on a departure board
 - **Web UI** for brightness, visuals, clock and a custom ticker text
 - **Flicker-free**: 125 Hz refresh from a timer interrupt and hardware SPI
+
+![Screensavers and visuals, rendered from the firmware code](docs/effects.gif)
 
 <img src="docs/web-ui.png" alt="Web UI with brightness, visuals and ticker settings" width="300">
 
@@ -83,7 +91,9 @@ pio device monitor
 | `src/AlphaDisplay.*` | Multiplex driver (timer interrupt, SPI) |
 | `src/Canvas.*` | Frame content, text layout, bars |
 | `src/Spectrum.*` | FFT, dB scale, automatic level control |
-| `src/Effects.*` | Boot animation, decrypt transition, waveform |
+| `src/Effects.*` | Boot animation, transitions, volume display, waveform |
+| `src/Visuals.*` | Beat detection, rings, level meter, waterfall, fireworks |
+| `src/Savers.*` | Screensavers |
 | `src/Net.*`, `src/WebPage.h` | WiFi management and web UI |
 | `src/Settings.cpp`, `src/State.h` | Stored settings and state shared between tasks |
 | `src/main.cpp` | Bluetooth callbacks and the UI task |
@@ -92,11 +102,11 @@ pio device monitor
 
 ### Tests
 
-`Canvas`, `Spectrum` and `Effects` do not depend on the hardware and are tested on a PC.
+`Canvas`, `Spectrum`, `Effects`, `Visuals` and `Savers` do not depend on the hardware and are tested on a PC.
 Run `pio run` once to fetch the libraries, then:
 
 ```
-g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
+g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
 ./logic_test
 ```
 

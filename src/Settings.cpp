@@ -9,6 +9,8 @@ namespace {
 
 constexpr uint32_t SAVE_DELAY_MS = 2000;  // saves flash wear while sliders move
 constexpr uint8_t ALL_VISUALS = (1u << VISUAL_COUNT) - 1;
+constexpr uint8_t ALL_SAVERS = (1u << SAVER_COUNT) - 1;
+constexpr uint16_t DAY_MINUTES = 24 * 60;
 
 Settings current;
 Settings saved;
@@ -21,6 +23,11 @@ void clampValues(Settings& s) {
   if (s.brightness < 5) s.brightness = 5;
   s.visuals &= ALL_VISUALS;
   if (!s.visuals) s.visuals = 1;
+  s.savers &= ALL_SAVERS;
+  if (s.nightBrightness < 5) s.nightBrightness = 5;
+  if (s.night > Night::Dark) s.night = Night::Off;
+  s.nightFrom %= DAY_MINUTES;
+  s.nightTo %= DAY_MINUTES;
   s.changeSeconds = constrain(s.changeSeconds, 10, 3600);
 }
 
@@ -30,7 +37,15 @@ void settingsBegin() {
   Preferences prefs;
   prefs.begin("alpha", false);
   current.brightness = prefs.getUChar("bright", DISP_BRIGHTNESS);
-  current.visuals = prefs.getUChar("visuals", ALL_VISUALS);
+  // The key "visuals" is from the time with four visuals: new ones start enabled
+  current.visuals = prefs.getUChar("visuals8", prefs.getUChar("visuals", 0x0F) | 0xF0);
+  current.savers = prefs.getUChar("savers", ALL_SAVERS);
+  current.showVolume = prefs.getBool("volume", true);
+  current.flap = prefs.getBool("flap", true);
+  current.night = static_cast<Night>(prefs.getUChar("night", 0));
+  current.nightBrightness = prefs.getUChar("nbright", NIGHT_BRIGHTNESS);
+  current.nightFrom = prefs.getUShort("nfrom", 22 * 60);
+  current.nightTo = prefs.getUShort("nto", 7 * 60);
   current.changeSeconds = prefs.getUShort("change", VISUAL_CHANGE_S);
   current.showTitle = prefs.getBool("title", true);
   current.showClock = prefs.getBool("clock", true);
@@ -67,7 +82,14 @@ void settingsLoop() {
   Preferences prefs;
   if (!prefs.begin("alpha", false)) return;
   if (current.brightness != saved.brightness) prefs.putUChar("bright", current.brightness);
-  if (current.visuals != saved.visuals) prefs.putUChar("visuals", current.visuals);
+  if (current.visuals != saved.visuals) prefs.putUChar("visuals8", current.visuals);
+  if (current.savers != saved.savers) prefs.putUChar("savers", current.savers);
+  if (current.showVolume != saved.showVolume) prefs.putBool("volume", current.showVolume);
+  if (current.flap != saved.flap) prefs.putBool("flap", current.flap);
+  if (current.night != saved.night) prefs.putUChar("night", static_cast<uint8_t>(current.night));
+  if (current.nightBrightness != saved.nightBrightness) prefs.putUChar("nbright", current.nightBrightness);
+  if (current.nightFrom != saved.nightFrom) prefs.putUShort("nfrom", current.nightFrom);
+  if (current.nightTo != saved.nightTo) prefs.putUShort("nto", current.nightTo);
   if (current.changeSeconds != saved.changeSeconds) prefs.putUShort("change", current.changeSeconds);
   if (current.showTitle != saved.showTitle) prefs.putBool("title", current.showTitle);
   if (current.showClock != saved.showClock) prefs.putBool("clock", current.showClock);

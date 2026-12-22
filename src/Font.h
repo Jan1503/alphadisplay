@@ -4,6 +4,23 @@
 // Bit 1 is the decimal point.
 constexpr uint16_t SEG_DOT = 1u << 1;
 
+// The other segments. Middle bar, verticals and diagonals meet in the centre.
+constexpr uint16_t SEG_TOP = 1u << 15;
+constexpr uint16_t SEG_BOTTOM = 1u << 12;
+constexpr uint16_t SEG_LEFT_UP = 1u << 10;
+constexpr uint16_t SEG_LEFT_LOW = 1u << 11;
+constexpr uint16_t SEG_RIGHT_UP = 1u << 14;
+constexpr uint16_t SEG_RIGHT_LOW = 1u << 13;
+constexpr uint16_t SEG_MID_LEFT = 1u << 3;
+constexpr uint16_t SEG_MID_RIGHT = 1u << 7;
+constexpr uint16_t SEG_VERT_UP = 1u << 9;
+constexpr uint16_t SEG_VERT_LOW = 1u << 5;
+constexpr uint16_t SEG_DIAG_LEFT_UP = 1u << 2;
+constexpr uint16_t SEG_DIAG_LEFT_LOW = 1u << 4;
+constexpr uint16_t SEG_DIAG_RIGHT_UP = 1u << 8;
+constexpr uint16_t SEG_DIAG_RIGHT_LOW = 1u << 6;
+constexpr uint16_t SEG_ALL = 0xFFFC;  // without the decimal point
+
 // Segment patterns for ASCII 0..127
 constexpr uint16_t FONT[128] = {
     0b0000000000000001, 0b0000000000000010, 0b0000000000000100,

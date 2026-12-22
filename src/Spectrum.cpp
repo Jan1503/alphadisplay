@@ -57,6 +57,12 @@ void Spectrum::animate(uint32_t dtMs) {
 
 int Spectrum::height(int band) const { return static_cast<int>(bar_[band] + 0.5f); }
 
+int Spectrum::loudest() const {
+  int most = 0;
+  for (int b = 0; b < COLS; b++) most = height(b) > most ? height(b) : most;
+  return most;
+}
+
 void Spectrum::draw(Canvas& canvas, SpectrumStyle style) const {
   constexpr int CENTER = BAR_STEPS / 2;
   for (int b = 0; b < COLS; b++) {

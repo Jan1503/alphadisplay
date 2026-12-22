@@ -27,6 +27,7 @@ class Spectrum {
 
   float bandDb(int band) const { return db_[band]; }
   int height(int band) const;
+  int loudest() const;  // height of the highest bar
 
  private:
   float re_[FFT_SIZE];

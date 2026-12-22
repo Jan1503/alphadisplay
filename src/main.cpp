@@ -15,14 +15,17 @@
 #include "Canvas.h"
 #include "Effects.h"
 #include "Net.h"
+#include "Savers.h"
 #include "Spectrum.h"
 #include "State.h"
+#include "Visuals.h"
 #include "config.h"
 
 namespace app {
 std::atomic<bool> connected{false};
 std::atomic<bool> playing{false};
 std::atomic<bool> nextVisual{false};
+std::atomic<bool> nextSaver{false};
 std::atomic<bool> tickerRequest{false};
 }  // namespace app
 
@@ -39,6 +42,11 @@ BluetoothA2DPSink a2dp;
 AlphaDisplay display;
 Spectrum spectrum;
 Waveform waveform;
+BeatDetector beats;
+BassRings rings;
+VuMeter vuMeter;
+Waterfall waterfall;
+Fireworks fireworks;
 Canvas canvas;
 
 // Internal memory is scarce next to WiFi and Bluetooth
@@ -54,6 +62,11 @@ constexpr uint32_t RING_SIZE = 4096;
 static_assert((RING_SIZE & (RING_SIZE - 1)) == 0 && RING_SIZE >= 2 * FFT_SIZE, "RING_SIZE");
 int16_t* ring = nullptr;  // in PSRAM
 std::atomic<uint32_t> ringHead{0};
+// Loudest packet since the UI looked last, mean square, 1 = full scale
+std::atomic<float> loudness[2];
+
+std::atomic<uint8_t> volume{0};  // 0..127
+std::atomic<uint32_t> volumeVersion{0};
 
 enum { TITLE, ARTIST, ALBUM, TRACK_FIELDS };
 struct Track {
@@ -87,8 +100,16 @@ void onAudio(const uint8_t* data, uint32_t len) {
   const int16_t* pcm = reinterpret_cast<const int16_t*>(data);
   const uint32_t frames = len / 4;
   uint32_t head = ringHead.load(std::memory_order_relaxed);
+  int64_t sum[2] = {};
   for (uint32_t i = 0; i < frames; i++) {
-    ring[head++ & (RING_SIZE - 1)] = (pcm[2 * i] + pcm[2 * i + 1]) / 2;
+    const int32_t left = pcm[2 * i], right = pcm[2 * i + 1];
+    ring[head++ & (RING_SIZE - 1)] = (left + right) / 2;
+    sum[0] += left * left;
+    sum[1] += right * right;
+  }
+  for (int c = 0; frames && c < 2; c++) {
+    const float power = static_cast<float>(sum[c]) / (32768.0f * 32768.0f * frames);
+    if (power > loudness[c]) loudness[c] = power;
   }
   ringHead.store(head, std::memory_order_release);
 }
@@ -114,6 +135,11 @@ void onConnection(esp_a2d_connection_state_t state, void*) {
     connected = false;
     for (int f = 0; f < TRACK_FIELDS; f++) setTrackField(f, "");
   }
+}
+
+void onVolume(int value) {
+  volume = constrain(value, 0, 127);
+  volumeVersion++;
 }
 
 void onAudioState(esp_a2d_audio_state_t state, void*) {
@@ -195,7 +221,7 @@ struct TrackView {
 
 // ---- Visuals ----------------------------------------------------------------
 
-enum class Visual { Bars, Mirror, Wave, Dots, Count };
+enum class Visual { Bars, Mirror, Wave, Dots, Rings, Vu, Waterfall, Fireworks, Count };
 static_assert(static_cast<int>(Visual::Count) == VISUAL_COUNT, "VISUAL_COUNT");
 
 void drawVisual(Visual visual, uint32_t dtMs) {
@@ -213,20 +239,104 @@ void drawVisual(Visual visual, uint32_t dtMs) {
     // The spectrum always runs so that levels and peaks fit after a change
     spectrum.analyze(samples);
     if (visual == Visual::Wave) waveform.analyze(samples, FFT_SIZE);
+    float bass = 0.0f;
+    for (int b = 0; b < 3; b++) bass += powf(10.0f, spectrum.bandDb(b) * 0.1f);
+    if (beats.update(bass, dtMs)) {
+      if (visual == Visual::Rings) rings.beat();
+      if (visual == Visual::Fireworks) fireworks.launch(head);
+    }
+    // Quiet passages get some rockets, too
+    if (visual == Visual::Fireworks && fireworks.idleMs() > 1500 && spectrum.loudest() > 0) {
+      fireworks.launch(head);
+    }
   } else if ((idleMs += dtMs) > 100) {
     spectrum.silence();  // packets arrive in bursts, 100 ms without any means silence
     waveform.silence();
   }
   spectrum.animate(dtMs);
+  const float left = loudness[0].exchange(0.0f), right = loudness[1].exchange(0.0f);
 
   canvas.clear();
   switch (visual) {
     case Visual::Mirror: spectrum.draw(canvas, SpectrumStyle::Mirror); break;
     case Visual::Dots: spectrum.draw(canvas, SpectrumStyle::Dots); break;
     case Visual::Wave: waveform.draw(canvas); break;
+    case Visual::Rings: {
+      const int bass = max(spectrum.height(0), max(spectrum.height(1), spectrum.height(2)));
+      rings.animate(dtMs, static_cast<float>(bass) / BAR_STEPS);
+      rings.draw(canvas);
+      break;
+    }
+    case Visual::Vu:
+      vuMeter.animate(dtMs, left, right);
+      vuMeter.draw(canvas);
+      break;
+    case Visual::Waterfall: {
+      int heights[COLS];
+      for (int b = 0; b < COLS; b++) heights[b] = spectrum.height(b);
+      waterfall.animate(dtMs, heights);
+      waterfall.draw(canvas);
+      break;
+    }
+    case Visual::Fireworks:
+      fireworks.animate(dtMs);
+      fireworks.draw(canvas);
+      break;
     default: spectrum.draw(canvas, SpectrumStyle::Bars); break;
   }
 }
+
+// ---- Screensavers -----------------------------------------------------------
+
+enum class Saver { Matrix, Stars, Snake, Fire, Life, Clock, Art, Count };
+static_assert(static_cast<int>(Saver::Count) == SAVER_COUNT, "SAVER_COUNT");
+
+struct SaverStage {
+  MatrixRain matrix;
+  Starfield stars;
+  Snake snake;
+  Fire fire;
+  Life life;
+  AsciiArt art;
+  Saver saver = Saver::Art;  // the last one, so the list starts at the top
+
+  // Starts the next saver of the bit mask, which must not be empty.
+  void next(uint8_t mask) {
+    int s = static_cast<int>(saver);
+    do {
+      s = (s + 1) % SAVER_COUNT;
+    } while (!(mask >> s & 1));
+    saver = static_cast<Saver>(s);
+    const uint32_t seed = esp_random();
+    switch (saver) {
+      case Saver::Matrix: matrix.start(seed); break;
+      case Saver::Stars: stars.start(seed); break;
+      case Saver::Snake: snake.start(seed); break;
+      case Saver::Fire: fire.start(seed); break;
+      case Saver::Life: life.start(seed); break;
+      case Saver::Art: art.start(seed); break;
+      default: break;
+    }
+  }
+
+  void draw(uint32_t dtMs) {
+    canvas.clear();
+    switch (saver) {
+      case Saver::Matrix: matrix.animate(dtMs); matrix.draw(canvas); break;
+      case Saver::Stars: stars.animate(dtMs); stars.draw(canvas); break;
+      case Saver::Snake: snake.animate(dtMs); snake.draw(canvas); break;
+      case Saver::Fire: fire.animate(dtMs); fire.draw(canvas); break;
+      case Saver::Life: life.animate(dtMs); life.draw(canvas); break;
+      case Saver::Art: art.animate(dtMs); art.draw(canvas); break;
+      default: {
+        const time_t now = time(nullptr);
+        tm t;
+        localtime_r(&now, &t);
+        drawBigClock(canvas, t.tm_hour, t.tm_min, t.tm_sec % 2 == 0);
+      }
+    }
+  }
+};
 
 // ---- Clock, ticker and WiFi hints -------------------------------------------
 
@@ -254,6 +364,14 @@ struct Ticker {
 } ticker;
 
 bool timeValid() { return time(nullptr) > 1700000000; }
+
+bool isNight(const Settings& s) {
+  if (s.night == Night::Off || !timeValid()) return false;
+  const time_t now = time(nullptr);
+  tm t;
+  localtime_r(&now, &t);
+  return inPeriod(t.tm_hour * 60 + t.tm_min, s.nightFrom, s.nightTo);
+}
 
 void drawClock(uint32_t elapsedMs) {
   static const char* const DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
@@ -320,7 +438,7 @@ void drawJoin(Join join) {
 
 // ---- Main loop --------------------------------------------------------------
 
-enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker };
+enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker, Volume, Saver };
 
 void showBoot() {
   const uint32_t start = millis();
@@ -353,6 +471,15 @@ void uiTask(void*) {
   Join joinSeen = Join::None;
   Settings settings = {};
   uint32_t settingsSeen = 0;
+  SaverStage& stage = *new SaverStage;  // large, so it ends up in PSRAM
+  bool idle = false;
+  bool saverOn = false;
+  uint32_t slotMs = 0;  // clock and savers take turns
+  uint32_t connectedMs = 0;
+  uint32_t volumeSeen = volumeVersion;
+  bool showVolume = false;
+  uint32_t volumeMs = 0;
+  uint8_t brightness = 0;
   uint32_t busyUs = 0;
   uint32_t frames = 0;
   TickType_t wake = xTaskGetTickCount();
@@ -376,10 +503,10 @@ void uiTask(void*) {
     if (settingsSeen != settingsVersion()) {
       settingsSeen = settingsVersion();
       settings = settingsGet();
-      display.setBrightness(settings.brightness);
       ticker.set(settings.ticker);
       if (!(settings.visuals >> static_cast<int>(visual) & 1)) nextVisual();
     }
+    if (isConnected && !wasConnected) connectedMs = now;
     if (isConnected != wasConnected || isPlaying != wasPlaying || newTrack) quietMs = now;
 
     const bool isOnline = net::mode == NetMode::Online;
@@ -395,6 +522,14 @@ void uiTask(void*) {
       tickerMs = now;
     }
     if (now - tickerMs >= ticker.passMs()) showTicker = false;
+
+    if (volumeSeen != volumeVersion) {
+      volumeSeen = volumeVersion;
+      // The phone also sends the volume right after connecting
+      showVolume = settings.showVolume && isConnected && now - connectedMs > 3000;
+      volumeMs = now;
+    }
+    if (now - volumeMs >= VOLUME_MS) showVolume = false;
 
     if (wasConnected && !isConnected) {
       showLost = true;
@@ -424,6 +559,9 @@ void uiTask(void*) {
       nextVisual();
     }
 
+    const bool saverRequest = app::nextSaver.exchange(false) && !isPlaying && settings.savers;
+    if (saverRequest) quietMs = now - IDLE_AFTER_MS;
+
     const Join join = net::join;
     Scene next;
     if (showTicker) {
@@ -435,17 +573,39 @@ void uiTask(void*) {
     } else {
       next = showLost ? Scene::Lost : Scene::Waiting;
     }
+    const uint32_t quiet = now - quietMs;
+    const bool wasIdle = idle;
+    idle = false;
     if (!isPlaying && !showTicker) {
-      const uint32_t quiet = now - quietMs;
       if (showAddress) {
         next = Scene::Address;
       } else if (join != Join::None) {
         next = Scene::Join;
       } else if (quiet >= IDLE_AFTER_MS) {
-        if (net::mode == NetMode::Setup) {
-          if (quiet / SETUP_ALTERNATE_MS % 2) next = Scene::Setup;
-        } else if (settings.showClock && timeValid()) {
+        idle = true;
+        const bool clockOn = settings.showClock && timeValid();
+        uint8_t savers = settings.savers;
+        if (!timeValid()) savers &= ~(1u << static_cast<int>(Saver::Clock));
+        if (!wasIdle) {
+          saverOn = false;
+          slotMs = now;
+        }
+        if (!savers) {
+          saverOn = false;
+        } else if (saverRequest || (saverOn ? now - slotMs >= SAVER_MS || !(savers >> static_cast<int>(stage.saver) & 1)
+                                            : !clockOn || now - slotMs >= CLOCK_MS)) {
+          saverOn = saverRequest || !saverOn || !clockOn;
+          if (saverOn) stage.next(savers);
+          slotMs = now;
+        }
+        if (saverOn) {
+          next = Scene::Saver;
+        } else if (clockOn) {
           next = Scene::Clock;
+        }
+        // Without WiFi, the setup hint takes turns with everything else
+        if (!saverRequest && net::mode == NetMode::Setup && quiet / SETUP_ALTERNATE_MS % 4 == 1) {
+          next = Scene::Setup;
         }
       }
     }
@@ -453,10 +613,20 @@ void uiTask(void*) {
       joinSeen = join;
       if (next == Scene::Join) scene = Scene::None;  // animate every new message
     }
+    if (showVolume) next = Scene::Volume;
+
+    const bool dark = settings.night == Night::Dark && idle && isNight(settings);
+    const uint8_t level = isNight(settings) ? min(settings.nightBrightness, settings.brightness) : settings.brightness;
+    if (level != brightness) {
+      brightness = level;
+      display.setBrightness(level);
+    }
+
     const bool showsTrack = next == Scene::Track || next == Scene::Title;
     if (next != scene || (newTrack && showsTrack)) {
+      // Coming back from the volume overlay needs no transition
+      sceneMs = scene == Scene::Volume ? now - FLAP_MS : now;
       scene = next;
-      sceneMs = now;
     }
 
     switch (scene) {
@@ -469,13 +639,23 @@ void uiTask(void*) {
       case Scene::Setup: drawSetup(); break;
       case Scene::Join: drawJoin(join); break;
       case Scene::Address: drawAddress(); break;
+      case Scene::Volume: drawVolume(canvas, (volume * 100 + 63) / 127); break;
+      case Scene::Saver: stage.draw(UI_FRAME_MS); break;
       case Scene::Ticker:
         canvas.clear();
         ticker.drawPass(2, now - tickerMs);
         break;
       default: drawScreen(SCREEN_WAITING); break;
     }
-    if (scene != Scene::Visual && scene != Scene::Ticker) decrypt(canvas, now - sceneMs, DECRYPT_MS, sceneMs);
+    const bool animated = scene == Scene::Visual || scene == Scene::Ticker ||
+                          scene == Scene::Volume || scene == Scene::Saver;
+    if (dark && scene != Scene::Volume) {
+      canvas.clear();
+    } else if (settings.flap && (scene == Scene::Title || scene == Scene::Track)) {
+      splitFlap(canvas, now - sceneMs);
+    } else if (!animated) {
+      decrypt(canvas, now - sceneMs, DECRYPT_MS, sceneMs);
+    }
 
     busyUs += micros() - startUs;
     display.show(canvas);
@@ -523,6 +703,7 @@ void setup() {
   a2dp.set_avrc_metadata_callback(onMetadata);
   a2dp.set_avrc_metadata_attribute_mask(ESP_AVRC_MD_ATTR_TITLE | ESP_AVRC_MD_ATTR_ARTIST |
                                         ESP_AVRC_MD_ATTR_ALBUM);
+  a2dp.set_on_volumechange(onVolume);
   a2dp.set_auto_reconnect(false);
   a2dp.start(BT_DEVICE_NAME);
   net::begin();

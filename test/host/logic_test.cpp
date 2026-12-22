@@ -1,13 +1,18 @@
 // Tests of the hardware-independent logic, run on a PC. See README.
 #include <math.h>
-#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
+#include <initializer_list>
+
+#include "../../src/Canvas.h"
 #include "../../src/Effects.h"
 #include "../../src/Font.h"
-#include "../../src/Canvas.h"
+#include "../../src/Savers.h"
 #include "../../src/Spectrum.h"
+#include "../../src/State.h"
+#include "../../src/Visuals.h"
 
 static int failures = 0;
 #define CHECK(cond) \
@@ -294,6 +299,188 @@ static void testBoot() {
   CHECK(most < 300);  // power supply
 }
 
+static int litCount(const Canvas& c) {
+  int lit = 0;
+  for (uint16_t cell : c.cell) lit += __builtin_popcount(cell);
+  return lit;
+}
+
+static void testPlot() {
+  Canvas c;
+  c.plot(-0.1f, 1);
+  c.plot(COLS, 1);
+  c.plot(1, ROWS);
+  c.plot(NAN, 1);
+  CHECK(litCount(c) == 0);
+  c.plot(3.5f, 2.01f);
+  CHECK(c.cell[2 * COLS + 3] == SEG_TOP);
+  c.plot(15.99f, 4.75f);
+  CHECK(c.cell[4 * COLS + 15] == SEG_RIGHT_LOW);
+  c.clear();
+  c.drawLevel(1, 2 * COLS + 5);
+  CHECK(litCount(c) == 4 * COLS);
+  c.clear();
+  c.drawLevel(1, 3);
+  CHECK(litCount(c) == 6 && !c.cell[COLS + 2]);
+}
+
+static void testNight() {
+  CHECK(inPeriod(23 * 60, 1320, 420) && inPeriod(0, 1320, 420) && inPeriod(419, 1320, 420));
+  CHECK(!inPeriod(420, 1320, 420) && !inPeriod(720, 1320, 420));
+  CHECK(inPeriod(600, 600, 660) && !inPeriod(660, 600, 660) && !inPeriod(600, 600, 600));
+}
+
+static void testFlap() {
+  Canvas target;
+  target.drawText(0, "HALLO WELT 123.-");
+  target.drawText(4, "ABCDEFGHIJKLMNOP");
+  for (uint32_t t = 0; t <= FLAP_MS; t += 5) {
+    Canvas c = target;
+    splitFlap(c, t);
+    for (int i = 0; i < ROWS * COLS; i++) if (!target.cell[i]) CHECK(c.cell[i] == 0);
+    if (t == 0) CHECK(litCount(c) < 20);
+    if (t >= FLAP_MS - 30) CHECK(memcmp(c.cell, target.cell, sizeof(c.cell)) == 0);
+  }
+  Canvas c;
+  drawVolume(c, 0);
+  CHECK(c.cell[2 * COLS] == 0 && c.cell[3] != 0);
+  drawVolume(c, 50);
+  CHECK(c.cell[2 * COLS + 7] != 0 && c.cell[2 * COLS + 8] == 0);
+  drawVolume(c, 100);
+  CHECK(c.cell[3 * COLS + 15] == (SEG_LEFT_UP | SEG_LEFT_LOW | SEG_VERT_UP | SEG_VERT_LOW));
+}
+
+// Runs a saver for ten minutes; it must never stay dark or stand still.
+template <class T>
+static void runSaver(const char* name, uint32_t maxDarkMs, uint32_t maxStillMs) {
+  static T saver;
+  for (uint32_t seed : {0u, 1u, 0xFFFFFFFFu}) {
+    saver.start(seed);
+    Canvas last;
+    uint32_t dark = 0, still = 0, longestDark = 0, longestStill = 0;
+    int most = 0;
+    for (uint32_t t = 0; t < 600000; t += 20) {
+      Canvas c;
+      saver.animate(20);
+      saver.draw(c);
+      for (uint16_t cell : c.cell) CHECK(!(cell & 1));
+      const int lit = litCount(c);
+      most = std::max(most, lit);
+      dark = lit ? 0 : dark + 20;
+      still = memcmp(c.cell, last.cell, sizeof(c.cell)) ? 0 : still + 20;
+      longestDark = std::max(longestDark, dark);
+      longestStill = std::max(longestStill, still);
+      last = c;
+    }
+    printf("%s: %d segments at most, dark %u ms, still %u ms\n", name, most, longestDark, longestStill);
+    CHECK(longestDark <= maxDarkMs && longestStill <= maxStillMs);
+  }
+}
+
+static void testSavers() {
+  runSaver<MatrixRain>("Matrix", 2000, 2000);
+  runSaver<Starfield>("Stars", 100, 1000);
+  runSaver<Snake>("Snake", 200, 500);
+  runSaver<Fire>("Fire", 60, 200);
+  runSaver<Life>("Life", 400, 3000);
+
+  runSaver<AsciiArt>("ASCII art", 1200, 2500);
+
+  static Snake snake;
+  snake.start(5);
+  int longest = 0;
+  for (int i = 0; i < 30000; i++) {
+    snake.animate(20);
+    longest = std::max(longest, snake.length());
+    CHECK(snake.length() <= 60);
+  }
+  printf("Snake: grew to %d\n", longest);
+  CHECK(longest >= 30);
+
+  static Life life;  // a blinker turns, also across the border
+  for (int y = 0; y < PIXELS_Y; y++) for (int x = 0; x < PIXELS_X; x++) life.set(x, y, false);
+  life.set(PIXELS_X - 1, 0, true);
+  life.set(0, 0, true);
+  life.set(1, 0, true);
+  life.step();
+  CHECK(life.get(0, 0) && life.get(0, 1) && life.get(0, PIXELS_Y - 1) && !life.get(1, 0));
+  life.step();
+  CHECK(life.get(PIXELS_X - 1, 0) && life.get(1, 0) && !life.get(0, 1));
+
+  Canvas clock;
+  drawBigClock(clock, 20, 48, true);
+  int blocks = 0;
+  for (uint16_t cell : clock.cell) blocks += cell == SEG_ALL;
+  CHECK(blocks == 11 + 12 + 9 + 13);
+  CHECK(clock.cell[COLS + 7] && clock.cell[3 * COLS + 8] && !clock.cell[2 * COLS + 7]);
+}
+
+static void testVisuals() {
+  // 120 beats per minute over a steady bass
+  BeatDetector beats;
+  int found = 0;
+  for (int t = 0; t < 10000; t += 20) {
+    const float power = 0.01f + (t % 500 < 100 ? 0.1f * (1 - t % 500 / 100.0f) : 0);
+    if (beats.update(power, 20) && t >= 1000) found++;
+  }
+  CHECK(found >= 17 && found <= 18);
+  beats.reset();
+  found = 0;
+  for (int t = 0; t < 10000; t += 20) found += beats.update(0.05f, 20);
+  CHECK(found <= 1);
+  for (int t = 0; t < 1000; t += 20) CHECK(!beats.update(t % 100 ? 0 : 1e-6f, 20));
+
+  BassRings rings;
+  Canvas c;
+  rings.beat();
+  bool corner = false;
+  for (int t = 0; t < 1500; t += 20) {
+    rings.animate(20, 0);
+    c.clear();
+    rings.draw(c);
+    corner |= c.cell[0] != 0;
+  }
+  CHECK(corner && litCount(c) <= 16);  // ran out, only the core may be left
+
+  VuMeter vu;
+  Canvas scale;
+  scale.drawText(2, "-30  -20  -10  0");
+  vu.animate(20, 0, 0);
+  vu.draw(c = Canvas());
+  CHECK(memcmp(c.cell, scale.cell, sizeof(c.cell)) == 0);
+  vu.animate(20, 1.0f, 0.0251f);  // 0 and -16 dB, shown as 0 (limited) and -10
+  c.clear();
+  vu.draw(c);
+  CHECK(c.cell[COLS + 15] && c.cell[3 * COLS + 10] && !c.cell[3 * COLS + 11]);
+  for (int i = 0; i < 300; i++) vu.animate(20, 0, 0);
+  c.clear();
+  vu.draw(c);
+  CHECK(memcmp(c.cell, scale.cell, sizeof(c.cell)) == 0);
+
+  Waterfall fall;
+  int heights[COLS] = {};
+  heights[3] = BAR_STEPS;
+  heights[4] = 99;
+  heights[5] = -1;
+  fall.animate(20, heights);
+  heights[3] = heights[4] = 0;
+  for (int i = 0; i < 26; i++) fall.animate(20, heights);  // four rows further down
+  c.clear();
+  fall.draw(c);
+  CHECK(c.cell[4 * COLS + 3] == SEG_ALL && c.cell[4 * COLS + 4] == SEG_ALL && litCount(c) == 28);
+
+  Fireworks fireworks;
+  for (int i = 0; i < 20; i++) fireworks.launch(i);  // more than fit
+  int most = 0;
+  for (int t = 0; t < 1500; t += 20) {
+    fireworks.animate(20);
+    c.clear();
+    fireworks.draw(c);
+    most = std::max(most, litCount(c));
+  }
+  CHECK(most > 50 && litCount(c) == 0);
+}
+
 int main() {
   testText();
   testCopy();
@@ -304,6 +491,11 @@ int main() {
   testSpectrum();
   testEffects();
   testBoot();
+  testPlot();
+  testNight();
+  testFlap();
+  testSavers();
+  testVisuals();
   printf(failures ? "%d failures\n" : "All tests passed\n", failures);
   return failures != 0;
 }

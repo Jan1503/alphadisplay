@@ -8,6 +8,14 @@
 // real content. After durationMs the frame is left unchanged.
 void decrypt(Canvas& canvas, uint32_t elapsedMs, uint32_t durationMs, uint32_t seed = 0);
 
+// Split-flap board: every occupied cell flips through the alphabet until it
+// reaches its character. After FLAP_MS the frame is left unchanged.
+constexpr uint32_t FLAP_MS = 1800;
+void splitFlap(Canvas& canvas, uint32_t elapsedMs);
+
+// Volume overlay with a bar, percent: 0..100
+void drawVolume(Canvas& canvas, int percent);
+
 // Boot animation: a comet spirals inwards, bursts into a wave and reveals the
 // lettering from the middle. Few segments are lit at any time, which is easy on
 // weak power supplies.

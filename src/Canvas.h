@@ -20,6 +20,10 @@ struct Canvas {
   void setStep(int col, int step);
   // height: 0..BAR_STEPS, peak: step of the peak marker (1..BAR_STEPS, 0 = off)
   void drawBar(int col, int height, int peak = 0);
+  // Horizontal bar, 0..2 * COLS half digits long
+  void drawLevel(int row, int halves);
+  // Turns on the segment closest to a point; x: 0..COLS, y: 0..ROWS (downwards)
+  void plot(float x, float y);
 };
 
 // Converts ASCII text to cells. A dot takes no cell of its own but sets the
