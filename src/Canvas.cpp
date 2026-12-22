@@ -24,15 +24,16 @@ void Canvas::drawText(int row, const char* text) {
   drawCells(row, cells, layoutText(text, cells, COLS));
 }
 
-void Canvas::drawBar(int col, int height, int peak) {
+void Canvas::setStep(int col, int step) {
   // Stufen je Zeile von unten: Unterstrich, Mittelstrich, Oberstrich
   static constexpr uint16_t STEP[3] = {1u << 12, (1u << 7) | (1u << 3), 1u << 15};
-  if (col < 0 || col >= COLS) return;
-  for (int s = 0; s < BAR_STEPS; s++) {
-    if (s < height || s + 1 == peak) {
-      cell[(ROWS - 1 - s / 3) * COLS + col] |= STEP[s % 3];
-    }
-  }
+  if (col < 0 || col >= COLS || step < 0 || step >= BAR_STEPS) return;
+  cell[(ROWS - 1 - step / 3) * COLS + col] |= STEP[step % 3];
+}
+
+void Canvas::drawBar(int col, int height, int peak) {
+  for (int s = 0; s < height; s++) setStep(col, s);
+  if (peak > 0) setStep(col, peak - 1);
 }
 
 int layoutText(const char* text, uint16_t* cells, int maxCells) {

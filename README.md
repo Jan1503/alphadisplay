@@ -34,6 +34,7 @@ pio device monitor
 | `src/AlphaDisplay.*` | Multiplex-Treiber: Timer-Interrupt und Hardware-SPI |
 | `src/Canvas.*` | Bildinhalt, Text, Balken (ohne Hardware, testbar) |
 | `src/Spectrum.*` | FFT, dB-Skala, Abfall und Spitzen (ohne Hardware, testbar) |
+| `src/Effects.*` | Entschlüsseln-Übergang und Wellenform (ohne Hardware, testbar) |
 | `src/main.cpp` | Bluetooth-Callbacks und UI-Task |
 | `Sketch1/` | Originalstand von 2023 |
 
@@ -42,5 +43,5 @@ pio device monitor
 Mit einem beliebigen C++17-Compiler (GCC/Clang), nach einem `pio run`:
 
 ```
-g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
+g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
 ```

@@ -57,11 +57,27 @@ void Spectrum::animate(uint32_t dtMs) {
 
 int Spectrum::height(int band) const { return static_cast<int>(bar_[band] + 0.5f); }
 
-void Spectrum::draw(Canvas& canvas) const {
+void Spectrum::draw(Canvas& canvas, SpectrumStyle style) const {
+  constexpr int CENTER = BAR_STEPS / 2;
   for (int b = 0; b < COLS; b++) {
     // Die unterste Stufe bleibt als Grundlinie immer an.
-    const int h = height(b);
-    canvas.drawBar(b, h < 1 ? 1 : h, static_cast<int>(peak_[b] + 0.5f));
+    const int h = height(b) < 1 ? 1 : height(b);
+    const int peak = static_cast<int>(peak_[b] + 0.5f);
+    switch (style) {
+      case SpectrumStyle::Bars:
+        canvas.drawBar(b, h, peak);
+        break;
+      case SpectrumStyle::Mirror:
+        for (int s = 0; s <= h / 2; s++) {
+          canvas.setStep(b, CENTER + s);
+          canvas.setStep(b, CENTER - s);
+        }
+        break;
+      case SpectrumStyle::Dots:
+        canvas.setStep(b, h - 1);
+        canvas.setStep(b, peak - 1);
+        break;
+    }
   }
 }
 

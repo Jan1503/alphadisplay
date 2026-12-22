@@ -1,8 +1,10 @@
 // Tests der hardwareunabhaengigen Logik, laufen auf dem PC. Siehe README.
 #include <math.h>
+#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
+#include "../../src/Effects.h"
 #include "../../src/Font.h"
 #include "../../src/Canvas.h"
 #include "../../src/Spectrum.h"
@@ -173,12 +175,78 @@ static void testSpectrum() {
   for (int b = 0; b < COLS; b++) CHECK(spectrum.height(b) == 0);
 }
 
+static int litSteps(const Canvas& c, int col) {
+  int n = 0;
+  for (int r = 0; r < ROWS; r++) {
+    const uint16_t v = c.cell[r * COLS + col];
+    n += !!(v & (1u << 12)) + !!(v & (1u << 7)) + !!(v & (1u << 15));
+  }
+  return n;
+}
+
+static void testEffects() {
+  // Entschluesseln: Leerzellen bleiben leer, am Ende steht der echte Text
+  Canvas target;
+  target.drawText(0, "HALLO WELT");
+  int lastWrong = COLS;
+  for (uint32_t t = 0; t <= 900; t += 20) {
+    Canvas c = target;
+    decrypt(c, t, 900, 7);
+    int wrong = 0;
+    for (int i = 0; i < ROWS * COLS; i++) {
+      if (!target.cell[i]) CHECK(c.cell[i] == 0);
+      wrong += c.cell[i] != target.cell[i];
+    }
+    if (t == 0) CHECK(wrong >= 7);
+    if (t == 900) CHECK(wrong == 0);
+    CHECK(wrong <= lastWrong + 1);  // Zufallstreffer duerfen kurz richtig aussehen
+    lastWrong = wrong;
+  }
+
+  // Wellenform: Stille ist die Mittellinie, Vollausschlag nutzt die ganze Hoehe
+  int16_t samples[FFT_SIZE] = {};
+  static Waveform wave;
+  Canvas c;
+  wave.analyze(samples, FFT_SIZE);
+  wave.draw(c);
+  for (int b = 0; b < COLS; b++) CHECK(litSteps(c, b) == 1 && (c.cell[2 * COLS + b] & (1u << 7)));
+  for (float amplitude : {1.0f, 0.05f}) {  // leise Musik wird hochgeregelt
+    sine(samples, 172, amplitude);
+    for (int i = 0; i < 400; i++) wave.analyze(samples, FFT_SIZE);
+    c.clear();
+    wave.draw(c);
+    bool top = false, bottom = false;
+    for (int b = 0; b < COLS; b++) {
+      CHECK(litSteps(c, b) >= 1);
+      top |= !!(c.cell[b] & (1u << 15));
+      bottom |= !!(c.cell[64 + b] & (1u << 12));
+    }
+    CHECK(top && bottom);
+  }
+  for (int16_t& s : samples) s = -32768;  // Extremwert ohne Nulldurchgang
+  wave.analyze(samples, FFT_SIZE);
+  wave.draw(c);
+
+  // Spektrum-Varianten bei Vollausschlag und Stille
+  sine(samples, 1300, 1.0f);
+  spectrum.reset();
+  spectrum.analyze(samples);
+  spectrum.animate(20);
+  c.clear();
+  spectrum.draw(c, SpectrumStyle::Mirror);
+  CHECK(litSteps(c, 8) == BAR_STEPS && litSteps(c, 0) == 1);
+  c.clear();
+  spectrum.draw(c, SpectrumStyle::Dots);
+  CHECK(litSteps(c, 8) == 1 && (c.cell[8] & (1u << 15)) && litSteps(c, 0) == 1);
+}
+
 int main() {
   testText();
   testLayout();
   testFrame();
   testScroll();
   testSpectrum();
+  testEffects();
   printf(failures ? "%d Fehler\n" : "Alle Tests bestanden\n", failures);
   return failures != 0;
 }

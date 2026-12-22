@@ -32,6 +32,13 @@ constexpr uint32_t UI_FRAME_MS = 20;  // 50 Bilder/s
 constexpr uint32_t SCROLL_HOLD_MS = 2000;
 constexpr uint32_t SCROLL_STEP_MS = 300;
 
+// ---- Effekte ----------------------------------------------------------------
+constexpr uint32_t DECRYPT_MS = 900;           // Dauer des Entschluesselns
+constexpr uint32_t TITLE_MIN_MS = 5000;        // Titeleinblendung bei neuem Lied;
+constexpr uint32_t TITLE_MAX_MS = 12000;       // lange Titel laufen einmal durch
+constexpr uint32_t VISUAL_CHANGE_MS = 60000;   // Wechsel spaetestens nach dieser Zeit
+constexpr uint32_t METADATA_SETTLE_MS = 250;   // Titel und Interpret kommen einzeln
+
 // ---- Spektrum ---------------------------------------------------------------
 // Automatische Pegelanpassung: Das lauteste Band der letzten Zeit ergibt den
 // Vollausschlag. Werte an echter Musik eingemessen.

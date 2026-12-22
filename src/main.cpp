@@ -11,6 +11,7 @@
 
 #include "AlphaDisplay.h"
 #include "Canvas.h"
+#include "Effects.h"
 #include "Spectrum.h"
 #include "config.h"
 
@@ -22,6 +23,7 @@ I2SStream i2s;
 BluetoothA2DPSink a2dp;
 AlphaDisplay display;
 Spectrum spectrum;
+Waveform waveform;
 Canvas canvas;
 
 // ---- Austausch zwischen Bluetooth und UI ------------------------------------
@@ -112,38 +114,65 @@ void drawScreen(Screen& screen, int shift = 0) {
 struct TrackView {
   uint16_t cells[TRACK_FIELDS][TRACK_TEXT];
   int count[TRACK_FIELDS] = {};
-  uint32_t version = 0;
   uint32_t startMs = 0;
 
   void restart() { startMs = millis(); }
 
-  void update() {
-    const uint32_t current = trackVersion;
-    if (current == version) return;
-    version = current;
-    static Track copy;
-    portENTER_CRITICAL(&trackLock);
-    copy = sharedTrack;
-    portEXIT_CRITICAL(&trackLock);
-    for (int f = 0; f < TRACK_FIELDS; f++) {
-      count[f] = layoutText(copy.text[f], cells[f], TRACK_TEXT);
+  // Liefert true, wenn ein neuer Text uebernommen wurde.
+  bool update() {
+    static uint32_t applied = 0;
+    static uint32_t seen = 0;
+    static uint32_t seenMs = 0;
+    static Track current = {};
+    static Track incoming;
+
+    const uint32_t version = trackVersion;
+    if (version != seen) {
+      seen = version;
+      seenMs = millis();
     }
-    restart();
+    if (version == applied || millis() - seenMs < METADATA_SETTLE_MS) return false;
+    applied = version;
+    portENTER_CRITICAL(&trackLock);
+    incoming = sharedTrack;
+    portEXIT_CRITICAL(&trackLock);
+
+    bool changed = false;
+    for (int f = 0; f < TRACK_FIELDS; f++) {
+      if (strcmp(incoming.text[f], current.text[f]) == 0) continue;
+      changed = true;
+      count[f] = layoutText(incoming.text[f], cells[f], TRACK_TEXT);
+    }
+    current = incoming;
+    if (changed) restart();
+    return changed;
   }
 
   bool empty() const { return !count[TITLE] && !count[ARTIST] && !count[ALBUM]; }
+
+  // Zeit, bis der laengste Text einmal ganz zu lesen war
+  uint32_t readMs() const {
+    int longest = 0;
+    for (int n : count) longest = max(longest, n);
+    const uint32_t ms = longest > COLS ? SCROLL_HOLD_MS + (longest - COLS + 3) * SCROLL_STEP_MS : 0;
+    return constrain(ms, TITLE_MIN_MS, TITLE_MAX_MS);
+  }
 
   void draw() const {
     canvas.clear();
     const uint32_t elapsed = millis() - startMs;
     for (int f = 0; f < TRACK_FIELDS; f++) {
       canvas.drawCells(f, cells[f], count[f],
-                      scrollOffset(count[f], elapsed, SCROLL_HOLD_MS, SCROLL_STEP_MS));
+                       scrollOffset(count[f], elapsed, SCROLL_HOLD_MS, SCROLL_STEP_MS));
     }
   }
 } trackView;
 
-void drawSpectrum(uint32_t dtMs) {
+// ---- Visualisierungen -------------------------------------------------------
+
+enum class Visual { Bars, Mirror, Wave, Dots, Count };
+
+void drawVisual(Visual visual, uint32_t dtMs) {
   static int16_t samples[FFT_SIZE];
   static uint32_t lastHead = 0;
   static uint32_t idleMs = 0;
@@ -155,19 +184,36 @@ void drawSpectrum(uint32_t dtMs) {
     for (int i = 0; i < FFT_SIZE; i++) {
       samples[i] = ring[(head - FFT_SIZE + i) & (RING_SIZE - 1)];
     }
+    // Das Spektrum laeuft immer mit, damit Pegel und Spitzen beim Wechsel passen
     spectrum.analyze(samples);
+    if (visual == Visual::Wave) waveform.analyze(samples, FFT_SIZE);
   } else if ((idleMs += dtMs) > 100) {
     spectrum.silence();  // Pakete kommen stossweise, erst nach 100 ms ist Ruhe
+    waveform.silence();
   }
   spectrum.animate(dtMs);
+
   canvas.clear();
-  spectrum.draw(canvas);
+  switch (visual) {
+    case Visual::Mirror: spectrum.draw(canvas, SpectrumStyle::Mirror); break;
+    case Visual::Dots: spectrum.draw(canvas, SpectrumStyle::Dots); break;
+    case Visual::Wave: waveform.draw(canvas); break;
+    default: spectrum.draw(canvas, SpectrumStyle::Bars); break;
+  }
 }
 
+// ---- Ablauf -----------------------------------------------------------------
+
+enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual };
+
 void showWelcome() {
-  drawScreen(SCREEN_WELCOME);
-  display.show(canvas);
-  vTaskDelay(pdMS_TO_TICKS(3000));
+  const uint32_t start = millis();
+  while (millis() - start < 3000) {
+    drawScreen(SCREEN_WELCOME);
+    decrypt(canvas, millis() - start, DECRYPT_MS);
+    display.show(canvas);
+    vTaskDelay(pdMS_TO_TICKS(UI_FRAME_MS));
+  }
   for (int shift = 1; shift <= ROWS; shift++) {
     drawScreen(SCREEN_WELCOME, shift);
     display.show(canvas);
@@ -178,49 +224,87 @@ void showWelcome() {
 void uiTask(void*) {
   showWelcome();
 
+  Scene scene = Scene::None;
+  uint32_t sceneMs = 0;
+  Visual visual = Visual::Bars;
+  uint32_t visualMs = 0;
   bool wasConnected = false;
   bool wasPlaying = false;
-  uint32_t lostAt = 0;
   bool showLost = false;
+  uint32_t lostMs = 0;
+  bool showTitle = false;
   uint32_t busyUs = 0;
   uint32_t frames = 0;
   TickType_t wake = xTaskGetTickCount();
 
+  const auto nextVisual = [&] {
+    visual = static_cast<Visual>((static_cast<int>(visual) + 1) % static_cast<int>(Visual::Count));
+    visualMs = millis();
+  };
+
   for (;;) {
     const uint32_t startUs = micros();
+    const uint32_t now = millis();
     const bool isConnected = connected;
     const bool isPlaying = isConnected && playing;
-    trackView.update();
+    const bool newTrack = trackView.update();
 
     if (wasConnected && !isConnected) {
       showLost = true;
-      lostAt = millis();
+      lostMs = now;
     }
-    if (isPlaying && !wasPlaying) spectrum.reset();
+    if (isConnected || now - lostMs >= 3000) showLost = false;
+    if (isPlaying && !wasPlaying) {
+      spectrum.reset();
+      visualMs = now;
+    }
     if (!isPlaying && wasPlaying) trackView.restart();
     wasConnected = isConnected;
     wasPlaying = isPlaying;
 
-    if (isPlaying) {
-      drawSpectrum(UI_FRAME_MS);
-    } else if (isConnected) {
-      showLost = false;
-      if (trackView.empty()) {
-        drawScreen(SCREEN_CONNECTED);
-      } else {
-        trackView.draw();
-      }
-    } else {
-      if (showLost && millis() - lostAt >= 3000) showLost = false;
-      drawScreen(showLost ? SCREEN_LOST : SCREEN_WAITING);
+    if (!isPlaying) {
+      showTitle = false;
+    } else if (newTrack && !trackView.empty()) {
+      showTitle = true;
+    } else if (showTitle && now - trackView.startMs >= trackView.readMs()) {
+      showTitle = false;
+      nextVisual();  // jedes Lied bekommt eine andere Darstellung
+    } else if (!showTitle && now - visualMs >= VISUAL_CHANGE_MS) {
+      nextVisual();
     }
+
+    Scene next;
+    if (isPlaying) {
+      next = showTitle ? Scene::Title : Scene::Visual;
+    } else if (isConnected) {
+      next = trackView.empty() ? Scene::Connected : Scene::Track;
+    } else {
+      next = showLost ? Scene::Lost : Scene::Waiting;
+    }
+    const bool showsTrack = next == Scene::Track || next == Scene::Title;
+    if (next != scene || (newTrack && showsTrack)) {
+      scene = next;
+      sceneMs = now;
+    }
+
+    switch (scene) {
+      case Scene::Visual: drawVisual(visual, UI_FRAME_MS); break;
+      case Scene::Title:
+      case Scene::Track: trackView.draw(); break;
+      case Scene::Connected: drawScreen(SCREEN_CONNECTED); break;
+      case Scene::Lost: drawScreen(SCREEN_LOST); break;
+      default: drawScreen(SCREEN_WAITING); break;
+    }
+    if (scene != Scene::Visual) decrypt(canvas, now - sceneMs, DECRYPT_MS, sceneMs);
+
     busyUs += micros() - startUs;
     display.show(canvas);
 
     if (++frames == 500) {
-      Serial.printf("UI: %lu us je Bild, Heap frei: %lu\n",
+      Serial.printf("UI: %lu us je Bild, Heap frei: %lu, Stack frei: %u\n",
                     static_cast<unsigned long>(busyUs / frames),
-                    static_cast<unsigned long>(ESP.getFreeHeap()));
+                    static_cast<unsigned long>(ESP.getFreeHeap()),
+                    static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
       frames = busyUs = 0;
     }
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(UI_FRAME_MS));

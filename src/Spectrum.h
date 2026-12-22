@@ -8,6 +8,12 @@
 
 constexpr int FFT_SIZE = 1024;
 
+enum class SpectrumStyle {
+  Bars,    // Balken von unten mit Spitzenanzeige
+  Mirror,  // von der Mitte nach oben und unten
+  Dots,    // nur Balkenkopf und Spitze
+};
+
 class Spectrum {
  public:
   // samples: FFT_SIZE Mono-Werte. Aktualisiert nur die Zielhoehen.
@@ -16,7 +22,7 @@ class Spectrum {
   void silence();
   // Fuehrt Balken und Spitzen um dtMs nach.
   void animate(uint32_t dtMs);
-  void draw(Canvas& canvas) const;
+  void draw(Canvas& canvas, SpectrumStyle style = SpectrumStyle::Bars) const;
   void reset();
 
   float bandDb(int band) const { return db_[band]; }

@@ -15,6 +15,8 @@ struct Canvas {
   // Schreibt bereits gesetzte Zellen; offset > 0 schiebt den Text nach links.
   void drawCells(int row, const uint16_t* cells, int count, int offset = 0);
   void drawText(int row, const char* text);
+  // Einzelne Stufe einschalten, 0 = ganz unten
+  void setStep(int col, int step);
   // height: 0..BAR_STEPS, peak: Stufe der Spitzenanzeige (1..BAR_STEPS, 0 = aus)
   void drawBar(int col, int height, int peak = 0);
 };
