@@ -14,6 +14,7 @@
 namespace net {
 
 std::atomic<NetMode> mode{NetMode::Offline};
+std::atomic<Join> join{Join::None};
 std::atomic<uint32_t> ip{0};
 
 namespace {
@@ -26,7 +27,15 @@ constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
 constexpr uint32_t RETRY_MS = 5000;
 constexpr uint32_t RETRY_LATER_MS = 30000;
 constexpr uint32_t SETUP_RETRY_MS = 120000;
+constexpr uint32_t JOIN_RESULT_MS = 20000;
 constexpr int MAX_FAILS = 4;
+constexpr int MAX_NETWORKS = 20;
+
+struct Network {
+  char ssid[33];
+  int8_t rssi;
+  bool open;
+};
 
 WebServer server(80);
 State state = State::Idle;
@@ -36,6 +45,13 @@ int fails = 0;
 bool wasOnline = false;
 bool applyWifi = false;
 uint32_t applyMs = 0;
+bool newData = false;  // WiFi data was just entered, so report the result
+uint32_t joinEndMs = 0;
+Join lastError = Join::None;
+std::atomic<uint8_t> dropReason{0};  // wifi_err_reason_t, set by the WiFi event task
+Network networks[MAX_NETWORKS];
+int networkCount = 0;
+bool scanning = false;
 char ssid[33] = "";
 char pass[65] = "";
 char key[9] = "";
@@ -59,7 +75,54 @@ void startServer() {
   started = true;
 }
 
+// Takes over the scan result: strongest first, every name once.
+void storeScan(int found) {
+  networkCount = 0;
+  bool known = false;
+  bool similar = false;
+  for (int i = 0; i < found; i++) {
+    const String name = WiFi.SSID(i);
+    if (name.isEmpty()) continue;
+    if (name == ssid && !known) {
+      known = true;
+      Serial.printf("WiFi: saved network in range, %d dBm, channel %d, security %d\n",
+                    static_cast<int>(WiFi.RSSI(i)), static_cast<int>(WiFi.channel(i)),
+                    static_cast<int>(WiFi.encryptionType(i)));
+    }
+    similar |= name.equalsIgnoreCase(ssid);
+    bool listed = false;
+    for (int k = 0; k < networkCount; k++) listed |= name == networks[k].ssid;
+    if (listed || networkCount == MAX_NETWORKS) continue;
+    Network& n = networks[networkCount++];
+    strlcpy(n.ssid, name.c_str(), sizeof(n.ssid));
+    n.rssi = WiFi.RSSI(i);
+    n.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+  }
+  WiFi.scanDelete();
+  Serial.printf("WiFi: %d networks found%s\n", networkCount,
+                !ssid[0] || known ? ""
+                : similar         ? ", saved name exists with different upper/lower case"
+                                  : ", saved network not among them");
+}
+
+Join errorFrom(uint8_t reason) {
+  switch (reason) {
+    case WIFI_REASON_NO_AP_FOUND: return Join::NotFound;
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return Join::Password;
+    default: return Join::Failed;
+  }
+}
+
 void startSetup() {
+  // Search before the setup network starts: searching later disturbs the phone
+  if (!app::playing) {
+    WiFi.mode(WIFI_STA);
+    storeScan(WiFi.scanNetworks());
+  }
   WiFi.mode(WIFI_AP);
   if (WiFi.softAP(SETUP_SSID, key)) {
     Serial.println("WiFi: setup network active");
@@ -73,6 +136,8 @@ void startSetup() {
 void startConnect() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
+  dropReason = 0;
+  if (newData) join = Join::Trying;
   WiFi.begin(ssid, pass[0] ? pass : nullptr);
   startServer();
   enter(State::Connecting);
@@ -80,6 +145,9 @@ void startConnect() {
 
 void online() {
   fails = 0;
+  newData = false;
+  lastError = Join::None;
+  join = Join::None;
   ip = static_cast<uint32_t>(WiFi.localIP());
   Serial.printf("WiFi: connected, http://%s\n", WiFi.localIP().toString().c_str());
   if (!wasOnline) {
@@ -88,6 +156,27 @@ void online() {
     configTzTime(TIME_ZONE, "pool.ntp.org", "time.cloudflare.com");
   }
   enter(State::Online);
+}
+
+// After new data two attempts are enough, then the user has to know.
+void connectFailed() {
+  WiFi.disconnect();
+  const uint8_t reason = dropReason;
+  Serial.printf("WiFi: could not connect, reason %u (%s)\n", reason,
+                reason ? WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)) : "timeout");
+  lastError = errorFrom(reason);
+  fails++;
+  if (newData && fails >= 2) {
+    newData = false;
+    join = lastError;
+    joinEndMs = millis() + JOIN_RESULT_MS;
+    fails = MAX_FAILS;
+  }
+  if (fails >= MAX_FAILS && !wasOnline) {
+    startSetup();
+  } else {
+    retryIn(wasOnline ? RETRY_LATER_MS : RETRY_MS);
+  }
 }
 
 // ---- HTTP -------------------------------------------------------------------
@@ -138,6 +227,8 @@ void sendState() {
   json += state == State::Setup ? "true" : "false";
   json += ",\"ssid\":";
   appendJson(json, ssid);
+  json += ",\"wifiError\":";
+  json += static_cast<int>(lastError);
   json += ",\"heap\":";
   json += heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   json += '}';
@@ -171,6 +262,36 @@ void handleAction() {
   if (action == "next") app::nextVisual = true;
   if (action == "ticker") app::tickerRequest = true;
   server.send(204);
+}
+
+void sendNetworks() {
+  String json;
+  json.reserve(1200);
+  json += "{\"scanning\":";
+  json += scanning ? "true" : "false";
+  json += ",\"networks\":[";
+  for (int i = 0; i < networkCount; i++) {
+    if (i) json += ',';
+    json += "{\"ssid\":";
+    appendJson(json, networks[i].ssid);
+    json += ",\"rssi\":";
+    json += networks[i].rssi;
+    json += ",\"open\":";
+    json += networks[i].open ? "true}" : "false}";
+  }
+  json += "]}";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
+void handleScan() {
+  if (!allowed()) return;
+  if (app::playing) {
+    server.send(409, "text/plain", "Stop the music first");
+    return;
+  }
+  if (!scanning) scanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+  sendNetworks();
 }
 
 void handleWifi() {
@@ -213,6 +334,12 @@ void begin() {
 
   WiFi.persistent(false);
   WiFi.setHostname(HOST_NAME);
+  WiFi.onEvent(
+      [](arduino_event_id_t, arduino_event_info_t info) {
+        const uint8_t reason = info.wifi_sta_disconnected.reason;
+        if (reason != WIFI_REASON_ASSOC_LEAVE) dropReason = reason;  // not our own disconnect
+      },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
   static const char* headers[] = {"X-Alphadisplay"};
   server.collectHeaders(headers, 1);
@@ -220,6 +347,8 @@ void begin() {
   server.on("/api/state", HTTP_GET, sendState);
   server.on("/api/set", HTTP_POST, handleSet);
   server.on("/api/action", HTTP_POST, handleAction);
+  server.on("/api/networks", HTTP_GET, sendNetworks);
+  server.on("/api/scan", HTTP_POST, handleScan);
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.onNotFound([] {
     server.sendHeader("Location", "/");
@@ -232,10 +361,22 @@ void loop() {
   const uint32_t now = millis();
   if (state != State::Idle || wasOnline) server.handleClient();
 
-  if (applyWifi && now - applyMs > 1000) {
+  if (scanning) {
+    const int found = WiFi.scanComplete();
+    if (found != WIFI_SCAN_RUNNING) {
+      scanning = false;
+      if (found >= 0) storeScan(found);
+      if (state == State::Setup) WiFi.mode(WIFI_AP);
+    }
+  }
+  if (join > Join::Trying && static_cast<int32_t>(now - joinEndMs) >= 0) join = Join::None;
+
+  if (applyWifi && !scanning && now - applyMs > 1000) {
     applyWifi = false;
     wasOnline = false;
     fails = 0;
+    newData = true;
+    join = Join::Trying;
     WiFi.softAPdisconnect(true);
     WiFi.disconnect();
     retryIn(500);
@@ -258,13 +399,7 @@ void loop() {
         WiFi.disconnect();
         retryIn(RETRY_MS);
       } else if (now - stateMs > CONNECT_TIMEOUT_MS) {
-        WiFi.disconnect();
-        Serial.println("WiFi: could not connect");
-        if (++fails >= MAX_FAILS && !wasOnline) {
-          startSetup();
-        } else {
-          retryIn(wasOnline ? RETRY_LATER_MS : RETRY_MS);
-        }
+        connectFailed();
       }
       break;
 
@@ -277,7 +412,7 @@ void loop() {
 
     case State::Setup:
       // Retry the known network now and then unless someone is using the setup
-      if (ssid[0] && !app::playing && now - stateMs > SETUP_RETRY_MS) {
+      if (ssid[0] && !scanning && !app::playing && now - stateMs > SETUP_RETRY_MS) {
         if (WiFi.softAPgetStationNum() > 0) {
           stateMs = now;
         } else {

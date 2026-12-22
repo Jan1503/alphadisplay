@@ -292,9 +292,35 @@ void drawAddress() {
   canvas.drawCentered(3, line);
 }
 
+void drawJoin(Join join) {
+  canvas.clear();
+  if (join == Join::Trying) {
+    canvas.drawCentered(1, "CONNECTING");
+    canvas.drawCentered(2, "TO YOUR WIFI");
+    canvas.drawCentered(3, "PLEASE WAIT");
+    return;
+  }
+  canvas.drawCentered(0, "WIFI FAILED");
+  canvas.drawCentered(1, "------------");
+  switch (join) {
+    case Join::NotFound:
+      canvas.drawCentered(2, "NETWORK");
+      canvas.drawCentered(3, "NOT FOUND");
+      break;
+    case Join::Password:
+      canvas.drawCentered(2, "CHECK THE");
+      canvas.drawCentered(3, "PASSWORD");
+      break;
+    default:
+      canvas.drawCentered(2, "NO CONNECTION");
+      canvas.drawCentered(3, "TO THE ROUTER");
+      break;
+  }
+}
+
 // ---- Main loop --------------------------------------------------------------
 
-enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Address, Ticker };
+enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker };
 
 void showBoot() {
   const uint32_t start = millis();
@@ -324,6 +350,7 @@ void uiTask(void*) {
   bool showAddress = false;
   uint32_t addressMs = 0;
   bool wasOnline = false;
+  Join joinSeen = Join::None;
   Settings settings = {};
   uint32_t settingsSeen = 0;
   uint32_t busyUs = 0;
@@ -397,6 +424,7 @@ void uiTask(void*) {
       nextVisual();
     }
 
+    const Join join = net::join;
     Scene next;
     if (showTicker) {
       next = Scene::Ticker;
@@ -411,6 +439,8 @@ void uiTask(void*) {
       const uint32_t quiet = now - quietMs;
       if (showAddress) {
         next = Scene::Address;
+      } else if (join != Join::None) {
+        next = Scene::Join;
       } else if (quiet >= IDLE_AFTER_MS) {
         if (net::mode == NetMode::Setup) {
           if (quiet / SETUP_ALTERNATE_MS % 2) next = Scene::Setup;
@@ -418,6 +448,10 @@ void uiTask(void*) {
           next = Scene::Clock;
         }
       }
+    }
+    if (join != joinSeen) {
+      joinSeen = join;
+      if (next == Scene::Join) scene = Scene::None;  // animate every new message
     }
     const bool showsTrack = next == Scene::Track || next == Scene::Title;
     if (next != scene || (newTrack && showsTrack)) {
@@ -433,6 +467,7 @@ void uiTask(void*) {
       case Scene::Lost: drawScreen(SCREEN_LOST); break;
       case Scene::Clock: drawClock(now - sceneMs); break;
       case Scene::Setup: drawSetup(); break;
+      case Scene::Join: drawJoin(join); break;
       case Scene::Address: drawAddress(); break;
       case Scene::Ticker:
         canvas.clear();

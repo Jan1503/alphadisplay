@@ -26,6 +26,8 @@ label.field span{display:block;color:var(--dim);font-size:.9rem;margin-bottom:.2
 button{font:inherit;font-weight:600;min-height:44px;padding:.5rem 1rem;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
 button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 .btns{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.75rem}
+.gap{margin:0 0 .75rem}
+.err{color:var(--acc);font-weight:600;margin:0 0 .75rem}
 .hint{color:var(--dim);font-size:.9rem;margin:.5rem 0 0}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #msg{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;max-width:92vw}
@@ -52,11 +54,13 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 <div class="btns"><button class="main">Save</button><button type="button" id="show">Show now</button></div></form>
 <p class="hint">Shown below the clock. “Show now” runs it across the display once, even during playback.</p></section>
 
-<section><h2>WiFi</h2><form id="wf">
+<section><h2>WiFi</h2><p id="werr" class="err" hidden></p><form id="wf">
+<label class="field"><span>Networks in range</span><select id="nets"><option value="">Searching …</option></select></label>
+<div class="btns gap"><button type="button" id="scan">Search again</button></div>
 <label class="field"><span>Network name</span><input type="text" id="ssid" maxlength="32" required autocapitalize="off" autocorrect="off" spellcheck="false"></label>
 <label class="field"><span>Password</span><input type="password" id="pass" maxlength="63" autocomplete="off"></label>
-<button>Connect</button></form>
-<p class="hint">2.4 GHz only. It connects once no music is playing, then the display shows the new address.</p></section>
+<button class="main">Connect</button></form>
+<p class="hint">2.4 GHz only. Stop the music first. The display shows the progress and then the new address. If it fails, the setup network comes back.</p></section>
 </main><div id="msg" role="status"></div>
 <script>
 const $=i=>document.getElementById(i),boxes=[...document.querySelectorAll('[data-v]')];
@@ -70,6 +74,8 @@ function fill(s){
  put($('brightness'),s.brightness);boxes.forEach(b=>b.checked=s.visuals>>b.dataset.v&1);
  if(![...$('change').options].some(o=>o.value==s.change))$('change').add(new Option(s.change+' seconds',s.change));
  put($('change'),s.change);$('title').checked=s.title;$('clock').checked=s.clock;
+ const we=['','','The saved network was not found. Check the name; 5 GHz networks do not work.','Connecting failed. Please check the password.','Connecting to the router failed.'][s.wifiError]||'';
+ $('werr').textContent=we;$('werr').hidden=!we;
  if(first){$('ticker').value=s.ticker;$('ssid').value=s.ssid;first=false}}
 async function load(){if(document.hidden)return;try{fill(await(await fetch('/api/state')).json())}catch(e){$('now').textContent='Cannot reach the device'}}
 $('brightness').onchange=e=>set({brightness:e.target.value});
@@ -80,7 +86,14 @@ $('clock').onchange=e=>set({clock:+e.target.checked});
 $('next').onclick=()=>post('/api/action',{do:'next'}).catch(e=>say('Error: '+e.message));
 $('tf').onsubmit=async e=>{e.preventDefault();await set({ticker:$('ticker').value});say('Ticker text saved')};
 $('show').onclick=async()=>{await set({ticker:$('ticker').value});post('/api/action',{do:'ticker'}).catch(e=>say('Error: '+e.message))};
-$('wf').onsubmit=async e=>{e.preventDefault();try{await post('/api/wifi',{ssid:$('ssid').value,pass:$('pass').value});$('pass').value='';say('Saved. The display will show the new address.')}catch(x){say(x.message)}};
-load();setInterval(load,5000);document.addEventListener('visibilitychange',load);
+$('wf').onsubmit=async e=>{e.preventDefault();try{await post('/api/wifi',{ssid:$('ssid').value,pass:$('pass').value});$('pass').value='';say('Saved. Watch the display, this page will lose its connection.')}catch(x){say(x.message)}};
+async function nets(start){
+ try{let r=await(start?await post('/api/scan',{}):await fetch('/api/networks')).json();
+  for(let i=0;r.scanning&&i<15;i++){$('nets').options[0].text='Searching …';await new Promise(f=>setTimeout(f,1000));try{r=await(await fetch('/api/networks')).json()}catch(e){}}
+  $('nets').replaceChildren(new Option(r.networks.length?'Choose a network':'No networks found',''),...r.networks.map(n=>new Option(n.ssid+(n.rssi>-60?' (strong)':n.rssi>-75?' (medium)':' (weak)')+(n.open?', open':''),n.ssid)))
+ }catch(e){say(e.message)}}
+$('nets').onchange=e=>{if(e.target.value){$('ssid').value=e.target.value;$('pass').focus()}};
+$('scan').onclick=()=>nets(true);
+nets(false);load();setInterval(load,5000);document.addEventListener('visibilitychange',load);
 </script></body></html>)HTML";
 // clang-format on
