@@ -6,3 +6,5 @@ Debug/
 # Build
 .pio/
 build/
+# Flash-Abbild, enthaelt auch Bluetooth-Kopplungsschluessel
+backup/

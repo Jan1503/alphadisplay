@@ -1,0 +1,166 @@
+// Tests der hardwareunabhaengigen Logik, laufen auf dem PC. Siehe README.
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../../src/Font.h"
+#include "../../src/Canvas.h"
+#include "../../src/Spectrum.h"
+
+static int failures = 0;
+#define CHECK(cond) \
+  do { if (!(cond)) { failures++; printf("FEHLER Zeile %d: %s\n", __LINE__, #cond); } } while (0)
+
+static bool converts(const char* in, const char* expected) {
+  char out[128];
+  toDisplayText(in, out, sizeof(out));
+  if (strcmp(out, expected) != 0) printf("  '%s' statt '%s'\n", out, expected);
+  return strcmp(out, expected) == 0;
+}
+
+static void testText() {
+  CHECK(converts("Für Elise", "FUER ELISE"));
+  CHECK(converts("Größe ÄÖÜ ß", "GROESSE AEOEUE SS"));
+  CHECK(converts("Beyoncé – Déjà Vu", "BEYONCE - DEJA VU"));
+  CHECK(converts("Sigur Rós ÿ Þ", "SIGUR ROS Y TH"));
+  CHECK(converts("Dvořák Łódź Šž ĳ ſ", "DVORAK LODZ SZ J S"));
+  CHECK(converts("Don’t „Stop“ …", "DON'T \"STOP\" ..."));
+  CHECK(converts("日本", "??"));
+  CHECK(converts("a\xC3", "A?"));          // abgeschnittenes UTF-8
+  CHECK(converts("\xFF\x80z", "??Z"));     // ungueltige Bytes
+  CHECK(converts("", ""));
+
+  // Sehr lange Titel duerfen den Puffer nicht verlassen
+  char longText[1001];
+  memset(longText, 'x', 1000);
+  longText[1000] = 0;
+  char buffer[24];
+  memset(buffer, 0x55, sizeof(buffer));
+  toDisplayText(longText, buffer, 16);
+  CHECK(strlen(buffer) == 15);
+  CHECK(buffer[16] == 0x55);
+  // Mehrzeichen-Ersatz genau an der Grenze
+  toDisplayText("aaaä", buffer, 5);
+  CHECK(strcmp(buffer, "AAA") == 0);
+}
+
+static void testLayout() {
+  uint16_t cells[8];
+  CHECK(layoutText("A.B", cells, 8) == 2);
+  CHECK(cells[0] == (FONT['A'] | SEG_DOT) && cells[1] == FONT['B']);
+  CHECK(layoutText("A...", cells, 8) == 3);
+  CHECK(cells[1] == SEG_DOT && cells[2] == SEG_DOT);
+  CHECK(layoutText(".A", cells, 8) == 2);
+  CHECK(layoutText("ABCDEFGHIJ", cells, 8) == 8);
+  CHECK(layoutText("ABCDEFGH.", cells, 8) == 8 && (cells[7] & SEG_DOT));
+
+  // Alle festen Bildschirmtexte muessen genau 16 Zellen belegen
+  const char* lines[] = {
+      "* ALPHADISPLAY *", "* ------------ *", "* (c) J.R.W. 2023 *", "* BT-STACK 3.00 *",
+      "* FIRMWARE 4.00 *", "* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.....*",
+      "* WAITING.......*", "*  CONNECTION  *", "*  SUCCESSFUL  *", "*   READY TO   *",
+      "*     PLAY     *", "*     LOST     *", "*    TRY TO    *", "*  RECONNECT... *"};
+  uint16_t wide[64];
+  for (const char* line : lines) {
+    const int n = layoutText(line, wide, 64);
+    if (n != COLS) printf("  %d Zellen: %s\n", n, line);
+    CHECK(n == COLS);
+  }
+}
+
+static void testFrame() {
+  Canvas f;
+  uint16_t cells[20];
+  for (int i = 0; i < 20; i++) cells[i] = i + 1;
+  f.drawCells(1, cells, 20, 6);
+  CHECK(f.cell[16] == 7 && f.cell[16 + 13] == 20 && f.cell[16 + 14] == 0);
+  CHECK(f.cell[15] == 0 && f.cell[32] == 0);
+  f.drawCells(7, cells, 20);  // ausserhalb: ohne Wirkung
+  f.clear();
+
+  // Balken entsprechen Stufe fuer Stufe dem alten drawBand()
+  for (int h = 0; h <= BAR_STEPS; h++) {
+    f.clear();
+    f.drawBar(3, h);
+    int bits = 0;
+    for (uint16_t c : f.cell) bits += __builtin_popcount(c);
+    CHECK(bits == h / 3 * 4 + (h % 3 == 1 ? 1 : h % 3 == 2 ? 3 : 0));
+  }
+  CHECK(f.cell[3] == 0b1001000010001000 && f.cell[64 + 3] == 0b1001000010001000);
+  f.clear();
+  f.drawBar(0, 1, 15);
+  CHECK(f.cell[64] == 1u << 12 && f.cell[0] == 1u << 15 && f.cell[16] == 0);
+}
+
+static void testScroll() {
+  CHECK(scrollOffset(16, 99999, 2000, 300) == 0);
+  CHECK(scrollOffset(20, 1999, 2000, 300) == 0);
+  CHECK(scrollOffset(20, 2300, 2000, 300) == 1);
+  CHECK(scrollOffset(20, 2000 + 20 * 300, 2000, 300) == 20);  // ganz hinausgelaufen
+  CHECK(scrollOffset(20, 2000 + 21 * 300, 2000, 300) == 0);   // von vorn
+}
+
+static Spectrum spectrum;
+
+static void sine(int16_t* out, float hz, float amplitude) {
+  for (int i = 0; i < FFT_SIZE; i++) {
+    out[i] = lrintf(amplitude * 32767.0f * sinf(6.2831853f * hz * i / 44100.0f));
+  }
+}
+
+static void testSpectrum() {
+  int16_t samples[FFT_SIZE];
+  const float hz[] = {86, 129, 194, 280, 366, 480, 690, 950, 1300, 1850, 2500, 3500, 5000, 7000, 9700, 14000};
+  for (int band = 0; band < COLS; band++) {
+    sine(samples, hz[band], 1.0f);
+    spectrum.analyze(samples);
+    int loudest = 0;
+    for (int b = 1; b < COLS; b++) if (spectrum.bandDb(b) > spectrum.bandDb(loudest)) loudest = b;
+    if (loudest != band) printf("  %.0f Hz -> Band %d statt %d\n", hz[band], loudest, band);
+    CHECK(loudest == band);
+    CHECK(fabsf(spectrum.bandDb(band)) < 4.0f);  // Vollaussteuerung etwa 0 dB
+  }
+
+  // Lauter heisst nie niedriger (frueher lief der Wert ueber)
+  int last = 0;
+  for (float a = 0.0005f; a <= 1.0f; a *= 1.3f) {
+    sine(samples, 1300, a);
+    spectrum.reset();
+    spectrum.analyze(samples);
+    spectrum.animate(20);
+    CHECK(spectrum.height(8) >= last && spectrum.height(8) <= BAR_STEPS);
+    last = spectrum.height(8);
+  }
+  CHECK(last == BAR_STEPS);
+
+  // Nach dem Ende faellt der Balken weich, die Spitze haelt laenger
+  spectrum.silence();
+  spectrum.animate(20);
+  CHECK(spectrum.height(8) >= BAR_STEPS - 1);
+  for (int i = 0; i < 28; i++) spectrum.animate(20);
+  CHECK(spectrum.height(8) == 0);
+  Canvas f;
+  spectrum.draw(f);
+  CHECK(f.cell[64 + 8] & (1u << 12));  // Grundlinie
+  CHECK((f.cell[8] | f.cell[16 + 8]) != 0);  // Spitze noch oben
+  for (int i = 0; i < 200; i++) spectrum.animate(20);
+  f.clear();
+  spectrum.draw(f);
+  CHECK(f.cell[8] == 0 && f.cell[16 + 8] == 0 && f.cell[64 + 8] == 1u << 12);
+
+  memset(samples, 0, sizeof(samples));
+  spectrum.reset();
+  spectrum.analyze(samples);
+  spectrum.animate(20);
+  for (int b = 0; b < COLS; b++) CHECK(spectrum.height(b) == 0);
+}
+
+int main() {
+  testText();
+  testLayout();
+  testFrame();
+  testScroll();
+  testSpectrum();
+  printf(failures ? "%d Fehler\n" : "Alle Tests bestanden\n", failures);
+  return failures != 0;
+}
