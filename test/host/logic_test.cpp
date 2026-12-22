@@ -148,6 +148,24 @@ static void testSpectrum() {
   spectrum.draw(f);
   CHECK(f.cell[8] == 0 && f.cell[16 + 8] == 0 && f.cell[64 + 8] == 1u << 12);
 
+  // Leise Musik (etwa -34 dB) wird mit der Zeit hochgeregelt, Rauschen nicht
+  spectrum.reset();
+  sine(samples, 1300, 0.016f);
+  spectrum.analyze(samples);
+  spectrum.animate(20);
+  const int before = spectrum.height(8);
+  for (int i = 0; i < 1500; i++) {
+    spectrum.analyze(samples);
+    spectrum.animate(20);
+  }
+  CHECK(before <= 12 && spectrum.height(8) >= 14);
+  sine(samples, 1300, 0.0001f);  // -80 dB
+  for (int i = 0; i < 1500; i++) {
+    spectrum.analyze(samples);
+    spectrum.animate(20);
+  }
+  CHECK(spectrum.height(8) <= 3);
+
   memset(samples, 0, sizeof(samples));
   spectrum.reset();
   spectrum.analyze(samples);

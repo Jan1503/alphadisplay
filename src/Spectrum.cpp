@@ -3,8 +3,6 @@
 #include <math.h>
 #include <string.h>
 
-#include "config.h"
-
 namespace {
 // Letztes FFT-Bin je Band (43 Hz pro Bin bei 44,1 kHz)
 constexpr uint16_t BAND_END[COLS] = {2,  3,  5,  7,  9,   13,  18,  25,
@@ -30,7 +28,10 @@ void Spectrum::analyze(const int16_t* samples) {
     float power = 0.0f;
     for (; bin <= BAND_END[b]; bin++) power += re_[bin] * re_[bin] + im_[bin] * im_[bin];
     db_[b] = 10.0f * log10f(power + 1e-12f);
-    const float level = (db_[b] + b * SPEC_TILT_DB - SPEC_FLOOR_DB) / (SPEC_TOP_DB - SPEC_FLOOR_DB);
+    refDb_ = fmaxf(refDb_, db_[b] + b * SPEC_TILT_DB);
+  }
+  for (int b = 0; b < COLS; b++) {
+    const float level = 1.0f + (db_[b] + b * SPEC_TILT_DB - refDb_) / SPEC_RANGE_DB;
     target_[b] = fminf(fmaxf(level, 0.0f), 1.0f) * BAR_STEPS;
   }
 }
@@ -39,6 +40,7 @@ void Spectrum::silence() { memset(target_, 0, sizeof(target_)); }
 
 void Spectrum::animate(uint32_t dtMs) {
   const float dt = dtMs * 0.001f;
+  refDb_ = fmaxf(refDb_ - SPEC_AGC_FALL_DB * dt, SPEC_AGC_MIN_DB);
   for (int b = 0; b < COLS; b++) {
     bar_[b] = fmaxf(target_[b], bar_[b] - BAR_FALL_PER_S * dt);
     if (bar_[b] >= peak_[b]) {
@@ -64,6 +66,7 @@ void Spectrum::draw(Canvas& canvas) const {
 }
 
 void Spectrum::reset() {
+  refDb_ = SPEC_AGC_START_DB;
   memset(target_, 0, sizeof(target_));
   memset(bar_, 0, sizeof(bar_));
   memset(peak_, 0, sizeof(peak_));

@@ -33,8 +33,12 @@ constexpr uint32_t SCROLL_HOLD_MS = 2000;
 constexpr uint32_t SCROLL_STEP_MS = 300;
 
 // ---- Spektrum ---------------------------------------------------------------
-constexpr float SPEC_FLOOR_DB = -55.0f;  // leiseste sichtbare Stufe
-constexpr float SPEC_TOP_DB = -10.0f;    // Vollausschlag
+// Automatische Pegelanpassung: Das lauteste Band der letzten Zeit ergibt den
+// Vollausschlag. Werte an echter Musik eingemessen.
+constexpr float SPEC_RANGE_DB = 36.0f;     // Anzeigebereich; kleiner = zappeliger
+constexpr float SPEC_AGC_FALL_DB = 1.5f;   // Nachregeln bei leiser Musik, dB/s
+constexpr float SPEC_AGC_START_DB = -20.0f;
+constexpr float SPEC_AGC_MIN_DB = -40.0f;  // Grenze, damit Rauschen klein bleibt
 constexpr float SPEC_TILT_DB = 0.8f;     // Anhebung je Band Richtung Hoehen
 constexpr float BAR_FALL_PER_S = 30.0f;  // Stufen pro Sekunde
 constexpr float PEAK_FALL_PER_S = 12.0f;

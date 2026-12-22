@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "Canvas.h"
+#include "config.h"
 
 constexpr int FFT_SIZE = 1024;
 
@@ -26,6 +27,7 @@ class Spectrum {
   float im_[FFT_SIZE];
   // true: Fenster wird einmal berechnet und wiederverwendet
   ArduinoFFT<float> fft_{re_, im_, FFT_SIZE, 44100.0f, true};
+  float refDb_ = SPEC_AGC_START_DB;  // Pegel fuer Vollausschlag
   float db_[COLS] = {};
   float target_[COLS] = {};
   float bar_[COLS] = {};
