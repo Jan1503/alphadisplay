@@ -342,6 +342,7 @@ uint16_t artGlyph(char c) {
 
 // Blanks are transparent
 void drawArt(Canvas& canvas, int row, int col, const char* text) {
+  if (row < 0 || row >= ROWS) return;
   for (; *text; text++, col++) {
     if (*text != ' ' && col >= 0 && col < COLS) canvas.cell[row * COLS + col] = artGlyph(*text);
   }
