@@ -1,44 +1,61 @@
-// Alphadisplay: Bluetooth-Lautsprecher mit alphanumerischer 16x5-Anzeige.
+// Alphadisplay: Bluetooth speaker with a 16x5 alphanumeric display.
 //
-// Kern 0: Bluetooth-Stack, liefert Audio an I2S und in den Ringpuffer
-// Kern 1: Anzeige-Interrupt und der UI-Task, der als einziger zeichnet
+// Core 0: Bluetooth stack, feeds audio to I2S and the ring buffer
+// Core 1: display interrupt, the UI task (the only one that draws) and, in
+//         loop(), WiFi and web UI
 #include <Arduino.h>
 
 #include "AudioTools.h"
 #include "BluetoothA2DPSink.h"
 
 #include <atomic>
+#include <time.h>
 
 #include "AlphaDisplay.h"
 #include "Canvas.h"
 #include "Effects.h"
+#include "Net.h"
 #include "Spectrum.h"
+#include "State.h"
 #include "config.h"
+
+namespace app {
+std::atomic<bool> connected{false};
+std::atomic<bool> playing{false};
+std::atomic<bool> nextVisual{false};
+std::atomic<bool> tickerRequest{false};
+}  // namespace app
 
 namespace {
 
+using app::connected;
+using app::playing;
+using app::TRACK_TEXT;
+
 I2SStream i2s;
-// Ausgang erst in setup() setzen: a2dp(i2s) wuerde hier abstuerzen, weil der
-// Allocator der AudioTools noch nicht initialisiert ist.
+// Set the output in setup() only: a2dp(i2s) would crash here because the
+// AudioTools allocator is not initialised yet.
 BluetoothA2DPSink a2dp;
 AlphaDisplay display;
 Spectrum spectrum;
 Waveform waveform;
 Canvas canvas;
 
-// ---- Austausch zwischen Bluetooth und UI ------------------------------------
+// Internal memory is scarce next to WiFi and Bluetooth
+void* allocLarge(size_t bytes) {
+  void* p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM);
+  return p ? p : calloc(1, bytes);
+}
 
-std::atomic<bool> connected{false};
-std::atomic<bool> playing{false};
+// ---- Shared between Bluetooth and UI ----------------------------------------
 
-// Die letzten Mono-Samples. Nur der Bluetooth-Task schreibt.
+// The latest mono samples. Only the Bluetooth task writes.
 constexpr uint32_t RING_SIZE = 4096;
 static_assert((RING_SIZE & (RING_SIZE - 1)) == 0 && RING_SIZE >= 2 * FFT_SIZE, "RING_SIZE");
-int16_t ring[RING_SIZE];
+int16_t* ring = nullptr;  // in PSRAM
 std::atomic<uint32_t> ringHead{0};
 
 enum { TITLE, ARTIST, ALBUM, TRACK_FIELDS };
-constexpr size_t TRACK_TEXT = 128;
 struct Track {
   char text[TRACK_FIELDS][TRACK_TEXT];
 };
@@ -53,7 +70,18 @@ void setTrackField(int field, const char* text) {
   trackVersion++;
 }
 
-// ---- Bluetooth-Callbacks: nur Daten ablegen, nie blockieren -----------------
+}  // namespace
+
+void app::getTrack(char (&title)[TRACK_TEXT], char (&artist)[TRACK_TEXT]) {
+  portENTER_CRITICAL(&trackLock);
+  memcpy(title, sharedTrack.text[TITLE], TRACK_TEXT);
+  memcpy(artist, sharedTrack.text[ARTIST], TRACK_TEXT);
+  portEXIT_CRITICAL(&trackLock);
+}
+
+namespace {
+
+// ---- Bluetooth callbacks: only store data, never block ----------------------
 
 void onAudio(const uint8_t* data, uint32_t len) {
   const int16_t* pcm = reinterpret_cast<const int16_t*>(data);
@@ -92,12 +120,10 @@ void onAudioState(esp_a2d_audio_state_t state, void*) {
   playing = state == ESP_A2D_AUDIO_STATE_STARTED;
 }
 
-// ---- Bildschirme ------------------------------------------------------------
+// ---- Screens ----------------------------------------------------------------
 
 using Screen = const char* const[ROWS];
 
-Screen SCREEN_WELCOME = {"* ALPHADISPLAY *", "* ------------ *", "* (c) J.R.W. 2023 *",
-                         "* BT-STACK 3.00 *", "* FIRMWARE 4.00 *"};
 Screen SCREEN_WAITING = {"* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.....*",
                          "* ------------ *", "* WAITING.......*"};
 Screen SCREEN_CONNECTED = {"*  CONNECTION  *", "*  SUCCESSFUL  *", "* ------------ *",
@@ -105,10 +131,9 @@ Screen SCREEN_CONNECTED = {"*  CONNECTION  *", "*  SUCCESSFUL  *", "* ----------
 Screen SCREEN_LOST = {"*  CONNECTION  *", "*     LOST     *", "* ------------ *",
                       "*    TRY TO    *", "*  RECONNECT... *"};
 
-// shift > 0 schiebt den Bildschirm um so viele Zeilen nach oben hinaus
-void drawScreen(Screen& screen, int shift = 0) {
+void drawScreen(Screen& screen) {
   canvas.clear();
-  for (int row = 0; row + shift < ROWS; row++) canvas.drawText(row, screen[row + shift]);
+  for (int row = 0; row < ROWS; row++) canvas.drawText(row, screen[row]);
 }
 
 struct TrackView {
@@ -118,7 +143,7 @@ struct TrackView {
 
   void restart() { startMs = millis(); }
 
-  // Liefert true, wenn ein neuer Text uebernommen wurde.
+  // Returns true if a new text was taken over.
   bool update() {
     static uint32_t applied = 0;
     static uint32_t seen = 0;
@@ -150,7 +175,7 @@ struct TrackView {
 
   bool empty() const { return !count[TITLE] && !count[ARTIST] && !count[ALBUM]; }
 
-  // Zeit, bis der laengste Text einmal ganz zu lesen war
+  // Time until the longest text could be read once
   uint32_t readMs() const {
     int longest = 0;
     for (int n : count) longest = max(longest, n);
@@ -168,12 +193,13 @@ struct TrackView {
   }
 } trackView;
 
-// ---- Visualisierungen -------------------------------------------------------
+// ---- Visuals ----------------------------------------------------------------
 
 enum class Visual { Bars, Mirror, Wave, Dots, Count };
+static_assert(static_cast<int>(Visual::Count) == VISUAL_COUNT, "VISUAL_COUNT");
 
 void drawVisual(Visual visual, uint32_t dtMs) {
-  static int16_t samples[FFT_SIZE];
+  static int16_t* samples = static_cast<int16_t*>(allocLarge(FFT_SIZE * sizeof(int16_t)));
   static uint32_t lastHead = 0;
   static uint32_t idleMs = 0;
 
@@ -184,11 +210,11 @@ void drawVisual(Visual visual, uint32_t dtMs) {
     for (int i = 0; i < FFT_SIZE; i++) {
       samples[i] = ring[(head - FFT_SIZE + i) & (RING_SIZE - 1)];
     }
-    // Das Spektrum laeuft immer mit, damit Pegel und Spitzen beim Wechsel passen
+    // The spectrum always runs so that levels and peaks fit after a change
     spectrum.analyze(samples);
     if (visual == Visual::Wave) waveform.analyze(samples, FFT_SIZE);
   } else if ((idleMs += dtMs) > 100) {
-    spectrum.silence();  // Pakete kommen stossweise, erst nach 100 ms ist Ruhe
+    spectrum.silence();  // packets arrive in bursts, 100 ms without any means silence
     waveform.silence();
   }
   spectrum.animate(dtMs);
@@ -202,27 +228,86 @@ void drawVisual(Visual visual, uint32_t dtMs) {
   }
 }
 
-// ---- Ablauf -----------------------------------------------------------------
+// ---- Clock, ticker and WiFi hints -------------------------------------------
 
-enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual };
+struct Ticker {
+  uint16_t cells[TICKER_TEXT * 2];
+  int count = 0;
 
-void showWelcome() {
+  void set(const char* utf8) {
+    char text[TICKER_TEXT * 2];
+    toDisplayText(utf8, text, sizeof(text));
+    count = layoutText(text, cells, TICKER_TEXT * 2);
+  }
+  uint32_t passMs() const { return (count + COLS) * TICKER_STEP_MS; }
+  // Run through once from right to left
+  void drawPass(int row, uint32_t elapsedMs) const {
+    canvas.drawCells(row, cells, count, static_cast<int>(elapsedMs / TICKER_STEP_MS) - COLS);
+  }
+  void drawIdle(int row, uint32_t elapsedMs) const {
+    if (count <= COLS) {
+      canvas.drawCells(row, cells, count, -((COLS - count) / 2));
+    } else {
+      drawPass(row, elapsedMs % passMs());
+    }
+  }
+} ticker;
+
+bool timeValid() { return time(nullptr) > 1700000000; }
+
+void drawClock(uint32_t elapsedMs) {
+  static const char* const DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  const time_t now = time(nullptr);
+  tm t;
+  localtime_r(&now, &t);
+  char text[32];
+  canvas.clear();
+  snprintf(text, sizeof(text), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
+  canvas.drawCentered(1, text);
+  snprintf(text, sizeof(text), "%s %04d-%02d-%02d", DAYS[t.tm_wday % 7],
+           t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+  canvas.drawCentered(2, text);
+  ticker.drawIdle(4, elapsedMs);
+}
+
+void drawSetup() {
+  char line[24];
+  canvas.clear();
+  canvas.drawCentered(0, "WIFI SETUP");
+  toDisplayText(SETUP_SSID, line, sizeof(line));
+  canvas.drawCentered(1, line);
+  snprintf(line, sizeof(line), "KEY %s", net::setupKey());
+  canvas.drawCentered(2, line);
+  canvas.drawCentered(4, "192.168.4.1");
+}
+
+void drawAddress() {
+  const uint32_t ip = net::ip;
+  char line[24];
+  snprintf(line, sizeof(line), "%u.%u.%u.%u", static_cast<unsigned>(ip & 255),
+           static_cast<unsigned>(ip >> 8 & 255), static_cast<unsigned>(ip >> 16 & 255),
+           static_cast<unsigned>(ip >> 24));
+  canvas.clear();
+  canvas.drawCentered(1, "WIFI CONNECTED");
+  canvas.drawCentered(3, line);
+}
+
+// ---- Main loop --------------------------------------------------------------
+
+enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Address, Ticker };
+
+void showBoot() {
   const uint32_t start = millis();
-  while (millis() - start < 3000) {
-    drawScreen(SCREEN_WELCOME);
-    decrypt(canvas, millis() - start, DECRYPT_MS);
+  for (uint32_t t = 0; t < BOOT_MS; t = millis() - start) {
+    drawBoot(canvas, t);
     display.show(canvas);
     vTaskDelay(pdMS_TO_TICKS(UI_FRAME_MS));
-  }
-  for (int shift = 1; shift <= ROWS; shift++) {
-    drawScreen(SCREEN_WELCOME, shift);
-    display.show(canvas);
-    vTaskDelay(pdMS_TO_TICKS(300));
   }
 }
 
 void uiTask(void*) {
-  showWelcome();
+  display.setBrightness(settingsGet().brightness);
+  showBoot();
 
   Scene scene = Scene::None;
   uint32_t sceneMs = 0;
@@ -233,12 +318,24 @@ void uiTask(void*) {
   bool showLost = false;
   uint32_t lostMs = 0;
   bool showTitle = false;
+  uint32_t quietMs = millis();  // last change of Bluetooth state or title
+  bool showTicker = false;
+  uint32_t tickerMs = 0;
+  bool showAddress = false;
+  uint32_t addressMs = 0;
+  bool wasOnline = false;
+  Settings settings = {};
+  uint32_t settingsSeen = 0;
   uint32_t busyUs = 0;
   uint32_t frames = 0;
   TickType_t wake = xTaskGetTickCount();
 
   const auto nextVisual = [&] {
-    visual = static_cast<Visual>((static_cast<int>(visual) + 1) % static_cast<int>(Visual::Count));
+    int v = static_cast<int>(visual);
+    do {
+      v = (v + 1) % VISUAL_COUNT;
+    } while (!(settings.visuals >> v & 1));  // at least one is always on
+    visual = static_cast<Visual>(v);
     visualMs = millis();
   };
 
@@ -248,6 +345,29 @@ void uiTask(void*) {
     const bool isConnected = connected;
     const bool isPlaying = isConnected && playing;
     const bool newTrack = trackView.update();
+
+    if (settingsSeen != settingsVersion()) {
+      settingsSeen = settingsVersion();
+      settings = settingsGet();
+      display.setBrightness(settings.brightness);
+      ticker.set(settings.ticker);
+      if (!(settings.visuals >> static_cast<int>(visual) & 1)) nextVisual();
+    }
+    if (isConnected != wasConnected || isPlaying != wasPlaying || newTrack) quietMs = now;
+
+    const bool isOnline = net::mode == NetMode::Online;
+    if (isOnline && !wasOnline) {
+      showAddress = true;
+      addressMs = now;
+    }
+    if (!isOnline || now - addressMs >= ADDRESS_MS) showAddress = false;
+    wasOnline = isOnline;
+
+    if (app::tickerRequest.exchange(false) && ticker.count > 0) {
+      showTicker = true;
+      tickerMs = now;
+    }
+    if (now - tickerMs >= ticker.passMs()) showTicker = false;
 
     if (wasConnected && !isConnected) {
       showLost = true;
@@ -264,22 +384,40 @@ void uiTask(void*) {
 
     if (!isPlaying) {
       showTitle = false;
-    } else if (newTrack && !trackView.empty()) {
+    } else if (newTrack && settings.showTitle && !trackView.empty()) {
       showTitle = true;
     } else if (showTitle && now - trackView.startMs >= trackView.readMs()) {
       showTitle = false;
-      nextVisual();  // jedes Lied bekommt eine andere Darstellung
-    } else if (!showTitle && now - visualMs >= VISUAL_CHANGE_MS) {
+      nextVisual();  // every track gets a different visual
+    } else if (!showTitle && now - visualMs >= settings.changeSeconds * 1000u) {
+      nextVisual();
+    }
+    if (app::nextVisual.exchange(false)) {
+      showTitle = false;
       nextVisual();
     }
 
     Scene next;
-    if (isPlaying) {
+    if (showTicker) {
+      next = Scene::Ticker;
+    } else if (isPlaying) {
       next = showTitle ? Scene::Title : Scene::Visual;
     } else if (isConnected) {
       next = trackView.empty() ? Scene::Connected : Scene::Track;
     } else {
       next = showLost ? Scene::Lost : Scene::Waiting;
+    }
+    if (!isPlaying && !showTicker) {
+      const uint32_t quiet = now - quietMs;
+      if (showAddress) {
+        next = Scene::Address;
+      } else if (quiet >= IDLE_AFTER_MS) {
+        if (net::mode == NetMode::Setup) {
+          if (quiet / SETUP_ALTERNATE_MS % 2) next = Scene::Setup;
+        } else if (settings.showClock && timeValid()) {
+          next = Scene::Clock;
+        }
+      }
     }
     const bool showsTrack = next == Scene::Track || next == Scene::Title;
     if (next != scene || (newTrack && showsTrack)) {
@@ -293,17 +431,24 @@ void uiTask(void*) {
       case Scene::Track: trackView.draw(); break;
       case Scene::Connected: drawScreen(SCREEN_CONNECTED); break;
       case Scene::Lost: drawScreen(SCREEN_LOST); break;
+      case Scene::Clock: drawClock(now - sceneMs); break;
+      case Scene::Setup: drawSetup(); break;
+      case Scene::Address: drawAddress(); break;
+      case Scene::Ticker:
+        canvas.clear();
+        ticker.drawPass(2, now - tickerMs);
+        break;
       default: drawScreen(SCREEN_WAITING); break;
     }
-    if (scene != Scene::Visual) decrypt(canvas, now - sceneMs, DECRYPT_MS, sceneMs);
+    if (scene != Scene::Visual && scene != Scene::Ticker) decrypt(canvas, now - sceneMs, DECRYPT_MS, sceneMs);
 
     busyUs += micros() - startUs;
     display.show(canvas);
 
     if (++frames == 500) {
-      Serial.printf("UI: %lu us je Bild, Heap frei: %lu, Stack frei: %u\n",
+      Serial.printf("UI: %lu us per frame, free heap: %lu, free stack: %u\n",
                     static_cast<unsigned long>(busyUs / frames),
-                    static_cast<unsigned long>(ESP.getFreeHeap()),
+                    static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
       frames = busyUs = 0;
     }
@@ -315,22 +460,28 @@ void uiTask(void*) {
 
 void setup() {
   Serial.begin(115200);
-  // setup() laeuft auf Kern 1, damit liegt auch der Anzeige-Interrupt dort.
-  if (!display.begin()) Serial.println("Anzeige: Start fehlgeschlagen");
+  heap_caps_malloc_extmem_enable(256);  // larger blocks preferably go to PSRAM
+  if (!psramFound()) Serial.println("PSRAM missing, WiFi will not start");
+  ring = static_cast<int16_t*>(allocLarge(RING_SIZE * sizeof(int16_t)));
+  settingsBegin();
+  // setup() runs on core 1, so the display interrupt ends up there too.
+  if (!display.begin()) Serial.println("Display: failed to start");
   xTaskCreatePinnedToCore(uiTask, "ui", 6144, nullptr, 2, nullptr, 1);
 
   auto config = i2s.defaultConfig(TX_MODE);
-  config.sample_rate = 44100;  // wird vom Bluetooth-Stack angepasst
+  config.sample_rate = 44100;  // adjusted by the Bluetooth stack
   config.channels = 2;
   config.bits_per_sample = 16;
-  config.i2s_format = I2S_STD_FORMAT;  // MAX98357A (das "B" waere linksbuendig)
+  config.i2s_format = I2S_STD_FORMAT;  // MAX98357A (the "B" would be left-justified)
   config.pin_bck = PIN_I2S_AMP_BCK;
   config.pin_ws = PIN_I2S_AMP_WS;
   config.pin_data = PIN_I2S_AMP_DATA;
+  config.buffer_count = AUDIO_BUFFERS;
+  config.buffer_size = AUDIO_BUFFER_FRAMES;
   i2s.begin(config);
   a2dp.set_output(i2s);
 
-  // Vor der Lautstaerkeregelung, damit das Spektrum nicht davon abhaengt
+  // Before the volume control so that the spectrum does not depend on it
   a2dp.set_raw_stream_reader(onAudio);
   a2dp.set_on_connection_state_changed(onConnection);
   a2dp.set_on_audio_state_changed(onAudioState);
@@ -339,6 +490,11 @@ void setup() {
                                         ESP_AVRC_MD_ATTR_ALBUM);
   a2dp.set_auto_reconnect(false);
   a2dp.start(BT_DEVICE_NAME);
+  net::begin();
 }
 
-void loop() { vTaskDelete(nullptr); }
+void loop() {
+  net::loop();
+  settingsLoop();
+  delay(5);
+}

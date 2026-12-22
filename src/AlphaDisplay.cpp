@@ -17,11 +17,11 @@ constexpr int SHIFT_BITS = 240;
 constexpr uint32_t SHIFT_US = SHIFT_BITS * 1000000ull / DISP_SPI_HZ + 10;
 constexpr uint32_t DARK_US = DISP_SETTLE_US + SHIFT_US + DISP_GAP_US;
 constexpr uint32_t MAX_LIT_US = DISP_SLOT_US - DARK_US;
-constexpr uint32_t MIN_LIT_US = 5;  // A6276: OE-Puls mindestens 4,5 us
+constexpr uint32_t MIN_LIT_US = 5;  // A6276: OE pulse of at least 4.5 us
 
-static_assert(PIN_DISP_OE < 32 && PIN_DISP_STROBE < 32, "GPIO.out_w1ts deckt nur GPIO 0-31 ab");
-static_assert(DISP_SPI_HZ <= 10000000, "A6276: max. 10 MHz in Kaskade");
-static_assert(DISP_SLOT_US > 2 * DARK_US, "Anzeige waere ueberwiegend dunkel");
+static_assert(PIN_DISP_OE < 32 && PIN_DISP_STROBE < 32, "GPIO.out_w1ts only covers GPIO 0-31");
+static_assert(DISP_SPI_HZ <= 10000000, "A6276: 10 MHz max. when cascaded");
+static_assert(DISP_SLOT_US > 2 * DARK_US, "Display would be dark most of the time");
 
 SPIClass spi(VSPI);
 
@@ -34,7 +34,7 @@ uint8_t reverseBits(uint8_t v) {
 }  // namespace
 
 bool AlphaDisplay::begin() {
-  // Zuerst dunkel schalten: In den Registern steht nach dem Einschalten Zufall.
+  // Go dark first: the registers contain random data after power-up.
   gpio_set_level(static_cast<gpio_num_t>(PIN_DISP_OE), 1);
   pinMode(PIN_DISP_OE, OUTPUT);
   digitalWrite(PIN_DISP_OE, HIGH);
@@ -42,12 +42,12 @@ bool AlphaDisplay::begin() {
   digitalWrite(PIN_DISP_STROBE, LOW);
 
   if (!spi.begin(PIN_DISP_CLK, -1, PIN_DISP_DATA, -1)) return false;
-  // Bleibt dauerhaft belegt, der Interrupt schreibt direkt in die Register.
+  // Stays acquired forever, the interrupt writes to the registers directly.
   spi.beginTransaction(SPISettings(DISP_SPI_HZ, MSBFIRST, SPI_MODE0));
   SPI3.mosi_dlen.usr_mosi_dbitlen = SHIFT_BITS - 1;
   SPI3.miso_dlen.usr_miso_dbitlen = 0;
 
-  // Stellenauswahl auch in leere Bilder eintragen
+  // Empty frames need the digit select as well
   show(Canvas{});
   front_ = 1;
   swapPending_ = false;
@@ -76,7 +76,7 @@ void AlphaDisplay::setBrightness(uint8_t value) {
 }
 
 void AlphaDisplay::show(const Canvas& canvas) {
-  // Letztes Bild noch nicht uebernommen: hoechstens ein Durchlauf (8 ms).
+  // Previous frame not taken over yet: one cycle at most (8 ms).
   while (swapPending_) vTaskDelay(1);
 
   auto& back = shift_[front_ ^ 1];
@@ -84,7 +84,7 @@ void AlphaDisplay::show(const Canvas& canvas) {
     uint8_t* out = reinterpret_cast<uint8_t*>(back[d]);
     for (int m = 0; m < MODULES; m++) {
       const uint16_t segments = canvas.cell[m * DIGITS + d];
-      // Segmente mit Bit 0 zuerst, Stellenauswahl mit Bit 7 zuerst
+      // Segments with bit 0 first, digit select with bit 7 first
       *out++ = reverseBits(segments & 0xFF);
       *out++ = reverseBits(segments >> 8);
       *out++ = 1u << d;
@@ -94,18 +94,18 @@ void AlphaDisplay::show(const Canvas& canvas) {
   swapPending_ = true;
 }
 
-// Laedt die 240 Bit der aktuellen Stelle in den SPI-Puffer und kehrt sofort
-// zurueck. Geschoben wird im Hintergrund.
+// Loads the 240 bits of the current digit into the SPI buffer and returns at once.
+// Shifting continues in the background.
 void IRAM_ATTR AlphaDisplay::startShift() {
   const uint32_t* src = shift_[front_][digit_];
   for (int i = 0; i < WORDS; i++) SPI3.data_buf[i] = src[i];
   SPI3.cmd.usr = 1;
 }
 
-// Fuehrt die faellige Phase aus und liefert die Zeit bis zur naechsten in us.
+// Runs the phase that is due and returns the time until the next one in us.
 //
-// Geschoben wird nur bei dunkler Anzeige. Leuchtet sie dabei, stoeren die
-// LED-Stroeme die Kette: Ab dem dritten Modul kommen dann nur noch Einsen an.
+// Data is only shifted while the display is dark. If it is lit, the LED currents
+// disturb the chain: from the third module on, only ones arrive.
 uint32_t IRAM_ATTR AlphaDisplay::step() {
   switch (phase_) {
     case Phase::Dark:
@@ -126,9 +126,9 @@ uint32_t IRAM_ATTR AlphaDisplay::step() {
       return SHIFT_US;
 
     case Phase::Latch:
-      if (SPI3.cmd.usr) return 20;  // noch nicht fertig geschoben
+      if (SPI3.cmd.usr) return 20;  // still shifting
       GPIO.out_w1ts = STROBE_MASK;
-      ets_delay_us(1);  // Latch-Puls >= 100 ns
+      ets_delay_us(1);  // latch pulse >= 100 ns
       GPIO.out_w1tc = STROBE_MASK;
       phase_ = Phase::Light;
       return DISP_GAP_US;
@@ -137,7 +137,7 @@ uint32_t IRAM_ATTR AlphaDisplay::step() {
     default:
       litNowUs_ = litUs_;
       phase_ = Phase::Dark;
-      if (litNowUs_ == 0) return MIN_LIT_US;  // Helligkeit 0: dunkel lassen
+      if (litNowUs_ == 0) return MIN_LIT_US;  // brightness 0: stay dark
       GPIO.out_w1tc = OE_MASK;
       return litNowUs_;
   }

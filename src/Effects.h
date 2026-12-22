@@ -1,12 +1,18 @@
 #pragma once
-// Uebergaenge und Wellenform, ohne Hardware.
+// Transitions, boot animation and waveform, no hardware.
 #include <stdint.h>
 
 #include "Canvas.h"
 
-// Zeigt belegte Zellen als wechselnde Zufallszeichen, die nach und nach zum
-// echten Inhalt werden. Nach durationMs bleibt das Bild unveraendert.
+// Shows occupied cells as changing random glyphs that gradually turn into the
+// real content. After durationMs the frame is left unchanged.
 void decrypt(Canvas& canvas, uint32_t elapsedMs, uint32_t durationMs, uint32_t seed = 0);
+
+// Boot animation: a comet spirals inwards, bursts into a wave and reveals the
+// lettering from the middle. Few segments are lit at any time, which is easy on
+// weak power supplies.
+constexpr uint32_t BOOT_MS = 5200;
+void drawBoot(Canvas& canvas, uint32_t elapsedMs);
 
 class Waveform {
  public:
@@ -15,7 +21,7 @@ class Waveform {
   void draw(Canvas& canvas) const;
 
  private:
-  float gain_ = 0.0f;  // Spitzenwert, der den Vollausschlag ergibt
+  float gain_ = 0.0f;  // peak value that gives full scale
   int8_t low_[COLS] = {};
   int8_t high_[COLS] = {};
 };

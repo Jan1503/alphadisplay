@@ -1,7 +1,7 @@
 #pragma once
-// Multiplex-Treiber fuer 10 Module a 8 Stellen. Jedes Modul besteht aus einem
-// A6276SA (16 Segmente), einem 74HC595 (Stellenauswahl) und einem UDN2981A.
-// Alle Schieberegister haengen in einer Kette: 10 x 24 = 240 Bit je Stelle.
+// Multiplex driver for 10 modules of 8 digits. Each module consists of an
+// A6276SA (16 segments), a 74HC595 (digit select) and a UDN2981A.
+// All shift registers form one chain: 10 x 24 = 240 bits per digit.
 #include <driver/gptimer.h>
 #include <stdint.h>
 
@@ -9,16 +9,16 @@
 
 class AlphaDisplay {
  public:
-  // Startet SPI und Timer. Der Interrupt laeuft auf dem aufrufenden Kern.
+  // Starts SPI and timer. The interrupt runs on the calling core.
   bool begin();
-  // Uebernimmt das Bild am naechsten Durchlaufbeginn. Nur aus einem Task rufen.
+  // Takes over the frame at the next cycle start. Call from one task only.
   void show(const Canvas& canvas);
   void setBrightness(uint8_t value);
 
  private:
   static constexpr int DIGITS = 8;
   static constexpr int MODULES = 10;
-  static constexpr int WORDS = 8;  // 30 Byte, auf ganze Register aufgerundet
+  static constexpr int WORDS = 8;  // 30 bytes, rounded up to whole registers
 
   enum class Phase : uint8_t { Dark, Shift, Latch, Light };
 
@@ -26,7 +26,7 @@ class AlphaDisplay {
   uint32_t step();
   void startShift();
 
-  // Fertig sortierte SPI-Daten, doppelt gepuffert
+  // SPI data in final bit order, double buffered
   uint32_t shift_[2][DIGITS][WORDS] = {};
   volatile uint8_t front_ = 0;
   volatile bool swapPending_ = false;

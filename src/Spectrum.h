@@ -1,5 +1,5 @@
 #pragma once
-// 16-Band-Spektrum mit dB-Skala, weichem Abfall und Spitzenanzeige.
+// 16-band spectrum with dB scale, smooth decay and peak markers.
 #include <arduinoFFT.h>
 #include <stdint.h>
 
@@ -9,18 +9,18 @@
 constexpr int FFT_SIZE = 1024;
 
 enum class SpectrumStyle {
-  Bars,    // Balken von unten mit Spitzenanzeige
-  Mirror,  // von der Mitte nach oben und unten
-  Dots,    // nur Balkenkopf und Spitze
+  Bars,    // bars from the bottom with peak markers
+  Mirror,  // from the middle up and down
+  Dots,    // only bar tip and peak
 };
 
 class Spectrum {
  public:
-  // samples: FFT_SIZE Mono-Werte. Aktualisiert nur die Zielhoehen.
+  // samples: FFT_SIZE mono values. Only updates the target heights.
   void analyze(const int16_t* samples);
-  // Setzt die Zielhoehen auf null, die Balken fallen dann weich ab.
+  // Sets the target heights to zero, the bars then fall smoothly.
   void silence();
-  // Fuehrt Balken und Spitzen um dtMs nach.
+  // Moves bars and peaks on by dtMs.
   void animate(uint32_t dtMs);
   void draw(Canvas& canvas, SpectrumStyle style = SpectrumStyle::Bars) const;
   void reset();
@@ -31,9 +31,9 @@ class Spectrum {
  private:
   float re_[FFT_SIZE];
   float im_[FFT_SIZE];
-  // true: Fenster wird einmal berechnet und wiederverwendet
+  // true: the window is computed once and reused
   ArduinoFFT<float> fft_{re_, im_, FFT_SIZE, 44100.0f, true};
-  float refDb_ = SPEC_AGC_START_DB;  // Pegel fuer Vollausschlag
+  float refDb_ = SPEC_AGC_START_DB;  // level that gives full scale
   float db_[COLS] = {};
   float target_[COLS] = {};
   float bar_[COLS] = {};

@@ -24,8 +24,14 @@ void Canvas::drawText(int row, const char* text) {
   drawCells(row, cells, layoutText(text, cells, COLS));
 }
 
+void Canvas::drawCentered(int row, const char* text) {
+  uint16_t cells[COLS];
+  const int count = layoutText(text, cells, COLS);
+  drawCells(row, cells, count, -((COLS - count) / 2));
+}
+
 void Canvas::setStep(int col, int step) {
-  // Stufen je Zeile von unten: Unterstrich, Mittelstrich, Oberstrich
+  // Steps per row from the bottom: bottom, middle and top bars
   static constexpr uint16_t STEP[3] = {1u << 12, (1u << 7) | (1u << 3), 1u << 15};
   if (col < 0 || col >= COLS || step < 0 || step >= BAR_STEPS) return;
   cell[(ROWS - 1 - step / 3) * COLS + col] |= STEP[step % 3];
@@ -56,7 +62,7 @@ int layoutText(const char* text, uint16_t* cells, int maxCells) {
 
 namespace {
 
-// Liest ein Zeichen und rueckt p weiter. Defekte Folgen liefern 0xFFFD.
+// Reads one character and advances p. Broken sequences yield 0xFFFD.
 uint32_t nextCodepoint(const uint8_t*& p) {
   const uint8_t c = *p++;
   if (c < 0x80) return c;
@@ -75,7 +81,7 @@ uint32_t nextCodepoint(const uint8_t*& p) {
     return 0xFFFD;
   }
   while (extra--) {
-    if ((*p & 0xC0) != 0x80) return 0xFFFD;  // auch bei abgeschnittenem Text
+    if ((*p & 0xC0) != 0x80) return 0xFFFD;  // also covers truncated text
     cp = (cp << 6) | (*p++ & 0x3F);
   }
   return cp;
@@ -103,7 +109,7 @@ const char* transliterate(uint32_t cp, char* one) {
     case 0x2026: return "...";
     case 0x200B: case 0x200D: case 0xFE0F: case 0xFEFF: return "";
   }
-  // Grundbuchstaben fuer U+00C0..U+00FF und U+0100..U+017F
+  // Base letters for U+00C0..U+00FF and U+0100..U+017F
   static const char LATIN1[] =
       "AAAAAAACEEEEIIIIDNOOOOOXOUUUUYTSAAAAAAACEEEEIIIIDNOOOOO/OUUUUYTY";
   static const char LATIN_A[] =
@@ -134,6 +140,22 @@ void toDisplayText(const char* utf8, char* dst, size_t dstSize) {
     if (n + len >= dstSize) break;
     memcpy(dst + n, s, len);
     n += len;
+  }
+  dst[n] = 0;
+}
+
+void copyUtf8(char* dst, const char* src, size_t dstSize) {
+  if (dstSize == 0) return;
+  size_t n = 0;
+  while (*src) {
+    size_t len = 1;
+    while ((static_cast<uint8_t>(src[len]) & 0xC0) == 0x80) len++;
+    if (n + len >= dstSize) break;
+    if (static_cast<uint8_t>(*src) >= 0x20) {
+      memcpy(dst + n, src, len);
+      n += len;
+    }
+    src += len;
   }
   dst[n] = 0;
 }

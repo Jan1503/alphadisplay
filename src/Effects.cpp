@@ -1,16 +1,17 @@
 #include "Effects.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "Font.h"
 
 namespace {
 
-constexpr uint32_t GLYPH_MS = 60;  // so lange bleibt ein Zufallszeichen stehen
+constexpr uint32_t GLYPH_MS = 60;  // how long a random glyph stays
 constexpr int CENTER = BAR_STEPS / 2;
 constexpr int SAMPLES_PER_COL = 32;
-constexpr float MIN_GAIN = 300.0f;  // darunter wird nicht weiter verstaerkt
+constexpr float MIN_GAIN = 300.0f;  // no further amplification below this
 
 uint32_t mix(uint32_t x) {
   x ^= x >> 16;
@@ -34,11 +35,73 @@ void decrypt(Canvas& canvas, uint32_t elapsedMs, uint32_t durationMs, uint32_t s
   }
 }
 
+void drawBoot(Canvas& canvas, uint32_t elapsedMs) {
+  constexpr uint32_t COMET_END = 1600;
+  constexpr uint32_t WAVE_END = 2400;
+  constexpr uint32_t CLOSE_START = 4600;
+  constexpr int CELLS = ROWS * COLS;
+  const auto glyph = [](char c) { return FONT[static_cast<uint8_t>(c)]; };
+  const int t = static_cast<int>(elapsedMs);
+  canvas.clear();
+
+  if (elapsedMs < COMET_END) {
+    static const char TAIL[] = "*##++++--__";
+    constexpr int LENGTH = sizeof(TAIL) - 1;
+    // The way in: top, right, bottom, left, then one layer deeper
+    uint8_t path[CELLS];
+    int n = 0;
+    for (int top = 0, bottom = ROWS - 1, left = 0, right = COLS - 1; n < CELLS;
+         top++, bottom--, left++, right--) {
+      for (int c = left; c <= right; c++) path[n++] = top * COLS + c;
+      for (int r = top + 1; r <= bottom; r++) path[n++] = r * COLS + right;
+      if (top < bottom) {
+        for (int c = right - 1; c >= left; c--) path[n++] = bottom * COLS + c;
+        for (int r = bottom - 1; r > top; r--) path[n++] = r * COLS + left;
+      }
+    }
+    const int head = t * (CELLS + LENGTH) / static_cast<int>(COMET_END);
+    for (int i = 0; i < LENGTH; i++) {
+      const int at = head - i;
+      if (at >= 0 && at < CELLS) canvas.cell[path[at]] = glyph(TAIL[i]);
+    }
+    return;
+  }
+
+  // Lettering, starting in the middle. It closes again at the end.
+  constexpr int CENTER_X2 = COLS - 1;  // middle in half cells
+  int open = (t - static_cast<int>(COMET_END)) * (COLS + 4) / static_cast<int>(WAVE_END - COMET_END);
+  if (elapsedMs >= CLOSE_START) {
+    open = (static_cast<int>(BOOT_MS) - t) * (COLS + 2) / static_cast<int>(BOOT_MS - CLOSE_START);
+  }
+  canvas.drawCentered(1, "ALPHADISPLAY");
+  canvas.drawCentered(2, "------------");
+  canvas.drawCentered(3, "BLUETOOTH AUDIO");
+  canvas.drawCentered(4, "(C) J.R.W. 2023");
+  for (int i = 0; i < CELLS; i++) {
+    const int dx = abs(i % COLS * 2 - CENTER_X2);
+    if (dx > open - 2) canvas.cell[i] = 0;
+    if (elapsedMs < WAVE_END) {
+      // Wave front, bent towards the edges
+      const int d = open - dx - abs(i / COLS - ROWS / 2) * 2;
+      if (d >= 0 && d < 2) canvas.cell[i] = glyph('*');
+      if (d >= 2 && d < 4 && !canvas.cell[i]) canvas.cell[i] = glyph('+');
+    }
+  }
+
+  // A glint runs across the lettering once
+  if (elapsedMs >= 3000 && elapsedMs < 3800) {
+    const int col = (t - 3000) * COLS / 800;
+    if (canvas.cell[COLS + col]) canvas.cell[COLS + col] = glyph('*');
+    canvas.cell[2 * COLS + col] = glyph('=');
+    if (canvas.cell[3 * COLS + COLS - 1 - col]) canvas.cell[3 * COLS + COLS - 1 - col] = glyph('*');
+  }
+}
+
 void Waveform::analyze(const int16_t* samples, int count) {
   constexpr int WINDOW = COLS * SAMPLES_PER_COL;
   if (count < WINDOW) return;
 
-  // Am steigenden Nulldurchgang beginnen, sonst zappelt das Bild
+  // Start at a rising zero crossing, otherwise the picture jitters
   int start = 0;
   for (int i = 1; i <= count - WINDOW; i++) {
     if (samples[i - 1] < 0 && samples[i] >= 0) {

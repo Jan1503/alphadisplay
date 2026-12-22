@@ -4,7 +4,7 @@
 #include <string.h>
 
 namespace {
-// Letztes FFT-Bin je Band (43 Hz pro Bin bei 44,1 kHz)
+// Last FFT bin of each band (43 Hz per bin at 44.1 kHz)
 constexpr uint16_t BAND_END[COLS] = {2,  3,  5,  7,  9,   13,  18,  25,
                                      36, 50, 69, 97, 135, 189, 264, 511};
 constexpr int FIRST_BIN = 2;
@@ -14,7 +14,7 @@ void Spectrum::analyze(const int16_t* samples) {
   int32_t sum = 0;
   for (int i = 0; i < FFT_SIZE; i++) sum += samples[i];
   const float mean = static_cast<float>(sum) / FFT_SIZE;
-  // Vollausgesteuerter Sinus ergibt mit Hann-Fenster etwa Betrag 1 (0 dB).
+  // With a Hann window a full-scale sine has a magnitude of about 1 (0 dB).
   constexpr float SCALE = 1.0f / (32768.0f * FFT_SIZE * 0.25f);
   for (int i = 0; i < FFT_SIZE; i++) {
     re_[i] = (samples[i] - mean) * SCALE;
@@ -60,7 +60,7 @@ int Spectrum::height(int band) const { return static_cast<int>(bar_[band] + 0.5f
 void Spectrum::draw(Canvas& canvas, SpectrumStyle style) const {
   constexpr int CENTER = BAR_STEPS / 2;
   for (int b = 0; b < COLS; b++) {
-    // Die unterste Stufe bleibt als Grundlinie immer an.
+    // The lowest step always stays on as a baseline.
     const int h = height(b) < 1 ? 1 : height(b);
     const int peak = static_cast<int>(peak_[b] + 0.5f);
     switch (style) {
