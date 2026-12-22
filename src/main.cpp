@@ -477,6 +477,7 @@ void uiTask(void*) {
   uint32_t slotMs = 0;  // clock and savers take turns
   uint32_t connectedMs = 0;
   uint32_t volumeSeen = volumeVersion;
+  int lastVolume = -1;  // not known yet
   bool showVolume = false;
   uint32_t volumeMs = 0;
   uint8_t brightness = 0;
@@ -525,9 +526,14 @@ void uiTask(void*) {
 
     if (volumeSeen != volumeVersion) {
       volumeSeen = volumeVersion;
-      // The phone also sends the volume right after connecting
-      showVolume = settings.showVolume && isConnected && now - connectedMs > 3000;
-      volumeMs = now;
+      const int value = volume;
+      Serial.printf("Volume: %d, before %d\n", value, lastVolume);
+      // The phone repeats the volume on every new track and sends it after connecting
+      if (value != lastVolume) {
+        showVolume = settings.showVolume && isConnected && now - connectedMs > 3000;
+        volumeMs = now;
+      }
+      lastVolume = value;
     }
     if (now - volumeMs >= VOLUME_MS) showVolume = false;
 
