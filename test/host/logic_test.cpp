@@ -71,17 +71,18 @@ static void testLayout() {
   CHECK(layoutText("ABCDEFGHIJ", cells, 8) == 8);
   CHECK(layoutText("ABCDEFGH.", cells, 8) == 8 && (cells[7] & SEG_DOT));
 
-  // All fixed screen texts must take exactly 16 cells
+  // All fixed screen texts must take exactly 16 cells and keep a gap next to the frame
   const char* lines[] = {
       "* ALPHADISPLAY *", "* ------------ *", "* (c) J.R.W. 2023 *", "* BT-STACK 3.00 *",
-      "* FIRMWARE 4.00 *", "* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.....*",
-      "* WAITING.......*", "*  CONNECTION  *", "*  SUCCESSFUL  *", "*   READY TO   *",
+      "* FIRMWARE 4.00 *", "* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.... *",
+      "* WAITING...... *", "*  CONNECTION  *", "*  SUCCESSFUL  *", "*   READY TO   *",
       "*     PLAY     *", "*     LOST     *", "*    TRY TO    *", "*  RECONNECT... *"};
   uint16_t wide[64];
   for (const char* line : lines) {
     const int n = layoutText(line, wide, 64);
     if (n != COLS) printf("  %d cells: %s\n", n, line);
     CHECK(n == COLS);
+    CHECK(wide[1] == 0 && wide[COLS - 2] == 0);
   }
 }
 

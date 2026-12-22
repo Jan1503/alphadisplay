@@ -124,8 +124,8 @@ void onAudioState(esp_a2d_audio_state_t state, void*) {
 
 using Screen = const char* const[ROWS];
 
-Screen SCREEN_WAITING = {"* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.....*",
-                         "* ------------ *", "* WAITING.......*"};
+Screen SCREEN_WAITING = {"* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.... *",
+                         "* ------------ *", "* WAITING...... *"};
 Screen SCREEN_CONNECTED = {"*  CONNECTION  *", "*  SUCCESSFUL  *", "* ------------ *",
                            "*   READY TO   *", "*     PLAY     *"};
 Screen SCREEN_LOST = {"*  CONNECTION  *", "*     LOST     *", "* ------------ *",
