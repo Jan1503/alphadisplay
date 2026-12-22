@@ -1,10 +1,12 @@
-# Visual Studio / Visual Micro
-.vs/
-__vm/
-Debug/
-*.vcxproj.user
 # Build
 .pio/
+.vscode/
 build/
-# Flash-Abbild, enthaelt auch Bluetooth-Kopplungsschluessel
+*.exe
+
+# Flash dump, also contains Bluetooth pairing keys
 backup/
+
+# Unedited originals, kept locally only. Cleaned versions are in legacy/
+/Sketch1/
+/CIMG*

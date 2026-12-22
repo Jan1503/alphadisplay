@@ -1,3 +1,5 @@
-* text=auto
-*.JPG binary
-*.AVI binary
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.gif binary
+*.mp4 binary
