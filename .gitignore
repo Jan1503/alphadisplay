@@ -1,0 +1,8 @@
+# Visual Studio / Visual Micro
+.vs/
+__vm/
+Debug/
+*.vcxproj.user
+# Build
+.pio/
+build/
