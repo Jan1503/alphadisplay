@@ -497,7 +497,9 @@ static void testProgress() {
   p.durationMs = 61000;
   CHECK(p.at(7000) == 61000);  // never beyond the end
   p.durationMs = 200000;
+  CHECK(p.running());
   p.run(false, 8000);
+  CHECK(!p.running());
   CHECK(p.at(90000) == 63000);
   p.run(true, 90000);
   p.run(true, 91000);  // both phone events may report the same

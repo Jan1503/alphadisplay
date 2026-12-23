@@ -7,6 +7,7 @@ class Progress {
   uint32_t durationMs = 0;  // 0 = unknown
 
   bool known() const { return known_; }
+  bool running() const { return running_; }
   uint32_t at(uint32_t now) const {
     const uint32_t ms = position_ + (running_ ? now - since_ : 0);
     return durationMs && ms > durationMs ? durationMs : ms;

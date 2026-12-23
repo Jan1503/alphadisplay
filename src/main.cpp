@@ -120,6 +120,13 @@ void app::preferWifi(bool wifi) {
   if (!connected) a2dp.set_connectable(!wifi);
 }
 
+bool app::trackRunning() {
+  portENTER_CRITICAL(&trackLock);
+  const bool running = progress.running();
+  portEXIT_CRITICAL(&trackLock);
+  return playing && running;
+}
+
 bool app::getProgress(uint32_t& positionMs, uint32_t& durationMs) {
   const uint32_t now = millis();
   portENTER_CRITICAL(&trackLock);

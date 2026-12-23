@@ -123,7 +123,7 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 <script>
 const $=i=>document.getElementById(i),boxes=[...document.querySelectorAll('[data-v]')],savers=[...document.querySelectorAll('[data-s]')],
  two=n=>String(n).padStart(2,'0'),clock=m=>two(m/60|0)+':'+two(m%60),mins=t=>t.split(':').reduce((a,b)=>a*60+ +b,0);
-let mt,first=true,playing=false,pos=0,dur=0,busy=false,shown=0;
+let mt,first=true,playing=false,pos=0,dur=0,busy=false,shown=0,want=null,until=0,name='';
 $('days').innerHTML=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<label>'+d+'<input type="checkbox"></label>').join('');
 const days=[...document.querySelectorAll('#days input')];
 function say(t){$('msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('msg').textContent='',4000)}
@@ -132,8 +132,11 @@ async function set(d){try{fill(await(await post('/api/set',d)).json())}catch(e){
 function put(e,v){if(document.activeElement!==e)e.value=v}
 const at=n=>(n>=3600?(n/3600|0)+':'+two(n/60%60|0):(n/60|0))+':'+two(n%60|0);
 function track(){$('bar').value=dur?pos/dur:0;$('bar').hidden=!dur;$('time').textContent=dur?at(pos)+' / '+at(dur):at(pos)}
+function buttons(){$('pp').textContent=playing?'Pause':'Play'}
 function fill(s){
- playing=s.playing;$('player').hidden=!s.bt;$('pp').textContent=playing?'Pause':'Play';
+ // After a key press, show the expected state until the phone confirms it
+ if(want!==null){if(s.playing==want||!s.bt||Date.now()>until)want=null;else s.playing=want}
+ playing=s.playing;buttons();$('player').hidden=!s.bt;
  $('track').hidden=s.position===undefined;pos=s.position||0;dur=s.duration||0;track();
  $('ring').hidden=!s.alarmState;$('ringt').textContent=s.alarmState==2?'Alarm: snoozing':'Alarm: ringing';$('snooze').hidden=s.alarmState==2;
  $('alarm').checked=s.alarm;put($('alarmVolume'),s.alarmVolume);days.forEach((b,i)=>b.checked=s.alarmDays>>i&1);
@@ -141,7 +144,8 @@ function fill(s){
  $('version').textContent='Installed: '+s.version+(s.trial?' (being checked)':'');
  $('uerr').textContent=s.rolledBack?'The last update did not start properly. The previous version is active.':'';$('uerr').hidden=!s.rolledBack;
  if(s.cover!=shown){shown=s.cover;if(shown)$('cover').src='/api/cover?v='+shown;else $('cover').hidden=true}
- $('now').textContent=s.bt&&s.track?s.track+(s.artist?' – '+s.artist:'')+(playing?'':' (paused)'):playing?'Playing':s.bt?'Connected, not playing':'No Bluetooth device connected';
+ name=s.bt&&s.track?s.track+(s.artist?' – '+s.artist:''):'';
+ $('now').textContent=name?name+(playing?'':' (paused)'):playing?'Playing':s.bt?'Connected, not playing':'No Bluetooth device connected';
  put($('brightness'),s.brightness);boxes.forEach(b=>b.checked=s.visuals>>b.dataset.v&1);
  if(![...$('change').options].some(o=>o.value==s.change))$('change').add(new Option(s.change+' seconds',s.change));
  put($('change'),s.change);$('title').checked=s.title;$('clock').checked=s.clock;$('flap').checked=s.flap;$('volume').checked=s.volume;
@@ -159,10 +163,12 @@ savers.forEach(b=>b.onchange=()=>set({savers:savers.reduce((a,x)=>a|(x.checked<<
 ['night','nightBrightness','alarmVolume'].forEach(i=>$(i).onchange=e=>set({[i]:e.target.value}));
 ['nightFrom','nightTo','alarmTime'].forEach(i=>$(i).onchange=e=>{if(e.target.value)set({[i]:mins(e.target.value)})});
 days.forEach(b=>b.onchange=()=>set({alarmDays:days.reduce((a,x,i)=>a|(x.checked<<i),0)}));
-const act=d=>post('/api/action',{do:d}).then(()=>setTimeout(load,700)).catch(e=>say('Error: '+e.message));
+const wait=ms=>new Promise(f=>setTimeout(f,ms));
+async function act(d){try{await post('/api/action',{do:d})}catch(e){want=null;say('Error: '+e.message);return load()}
+ for(let i=0;i<8;i++){await wait(400);await load();if(i>3&&want===null)break}}
 document.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>act(b.dataset.do));
 $('cover').onload=()=>$('cover').hidden=!shown;$('cover').onerror=()=>{$('cover').hidden=true;shown=-1};
-$('pp').onclick=()=>act(playing?'pause':'play');
+$('pp').onclick=()=>{const d=playing?'pause':'play';want=playing=!playing;until=Date.now()+5000;buttons();if(name)$('now').textContent=name+(playing?'':' (paused)');act(d)};
 setInterval(()=>{if(playing&&(!dur||pos<dur)){pos++;track()}},1000);
 $('mf').onsubmit=async e=>{e.preventDefault();try{await post('/api/message',{text:$('mt').value});$('mt').value='';say('Sent')}catch(x){say(x.message)}};
 $('uf').onsubmit=e=>{e.preventDefault();const f=$('file').files[0],x=new XMLHttpRequest;if(!f)return;

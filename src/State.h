@@ -62,6 +62,9 @@ extern std::atomic<AlarmState> alarmState;
 void media(Media key);
 // Gives the shared antenna to WiFi; phones cannot connect meanwhile.
 void preferWifi(bool wifi);
+// Like playing, but false as soon as the phone reports a pause. It keeps the
+// audio stream open for some seconds after that.
+bool trackRunning();
 // Position and length of the track; false if unknown
 bool getProgress(uint32_t& positionMs, uint32_t& durationMs);
 // Runs a UTF-8 text across the display once.

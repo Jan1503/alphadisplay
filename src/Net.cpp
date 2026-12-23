@@ -383,7 +383,7 @@ void sendState() {
   json += ",\"ticker\":";
   appendJson(json, s.ticker);
   json += ",\"playing\":";
-  json += app::playing ? "true" : "false";
+  json += app::trackRunning() ? "true" : "false";
   json += ",\"bt\":";
   json += app::connected ? "true" : "false";
   json += ",\"track\":";
