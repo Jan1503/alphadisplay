@@ -6,7 +6,11 @@ A Bluetooth speaker with an 80-character, 16-segment LED display. It shows a liv
 spectrum while music plays, the track title when a new song starts, and a clock when
 nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 
-![All ten display modules running, 2009](legacy/photos/10-all-modules-running.jpg)
+![The display waiting for a Bluetooth connection](docs/photos/waiting-for-bluetooth.jpg)
+
+| | |
+|---|---|
+| ![Boot screen](docs/photos/boot-screen.jpg) | ![Clock with date](docs/photos/clock.jpg) |
 
 ## Features
 
@@ -33,6 +37,8 @@ nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 <img src="docs/web-ui.png" alt="Web UI with brightness, visuals and ticker settings" width="300">
 
 ## Hardware
+
+![The display without its front panel, with speaker, amplifier and TinyPICO at the bottom](docs/photos/hardware.jpg)
 
 | Part | Purpose |
 |---|---|
@@ -79,6 +85,8 @@ pio device monitor
 2. Join that network and open `http://192.168.4.1`.
 3. Enter your WiFi name and password (2.4 GHz only). The display then shows the new address.
    `http://alphadisplay.local` usually works too.
+
+<img src="docs/photos/wifi-connected.jpg" alt="Display showing WIFI CONNECTED and the address" width="480">
 
 **Good to know**
 
@@ -145,11 +153,15 @@ g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp s
 
 ![The display in 2009](docs/demo-2009.gif)
 
-- **2009:** Display built by hand on perfboard, with its own controller
+- **2009:** Display built by hand on perfboard, driven by an ATmega1284P
 - **2023:** First ESP32 firmware with Bluetooth audio
 - **2026:** Rewrite with a new display driver, new effects and a web UI
 
 More photos and the old source code are in [`legacy/`](legacy/README.md).
+
+## License
+
+[GPL-3.0](LICENSE). The font table comes from Adafruit, see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Built with
 

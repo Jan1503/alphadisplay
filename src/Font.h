@@ -21,7 +21,8 @@ constexpr uint16_t SEG_DIAG_RIGHT_UP = 1u << 8;
 constexpr uint16_t SEG_DIAG_RIGHT_LOW = 1u << 6;
 constexpr uint16_t SEG_ALL = 0xFFFC;  // without the decimal point
 
-// Segment patterns for ASCII 0..127
+// Segment patterns for ASCII 0..127, based on the Adafruit LED Backpack library
+// (MIT license, see THIRD_PARTY.md)
 constexpr uint16_t FONT[128] = {
     0b0000000000000001, 0b0000000000000010, 0b0000000000000100,
     0b0000000000001000, 0b0000000000010000, 0b0000000000100000,
