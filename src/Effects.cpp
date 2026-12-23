@@ -76,12 +76,13 @@ void drawVolume(Canvas& canvas, int percent) {
 
 namespace {
 
+// Dots, because a colon looks like a 1 from a distance
 void formatTime(char* out, size_t size, uint32_t ms) {
   const unsigned s = ms / 1000;
   if (s < 3600) {
-    snprintf(out, size, "%u:%02u", s / 60, s % 60);
+    snprintf(out, size, "%u.%02u", s / 60, s % 60);
   } else {
-    snprintf(out, size, "%u:%02u:%02u", s / 3600, s / 60 % 60, s % 60);
+    snprintf(out, size, "%u.%02u.%02u", s / 3600, s / 60 % 60, s % 60);
   }
 }
 

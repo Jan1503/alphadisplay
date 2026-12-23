@@ -511,7 +511,7 @@ static void testProgress() {
 
   Canvas c, text;
   drawProgress(c, 83000, 245000);
-  text.drawText(3, "1:23        4:05");
+  text.drawText(3, "1.23          4.05");
   CHECK(memcmp(&c.cell[48], &text.cell[48], 32) == 0);
   CHECK(c.cell[64 + 4] == (SEG_LEFT_UP | SEG_LEFT_LOW | SEG_VERT_UP | SEG_VERT_LOW));
   CHECK(c.cell[64 + 5] == (SEG_MID_LEFT | SEG_MID_RIGHT) && c.cell[79] == c.cell[64 + 5]);
@@ -520,7 +520,7 @@ static void testProgress() {
   drawProgress(c, 4000000000u, 4294967295u);
   c.clear();
   drawProgress(c, 3725000, 0);
-  text.drawText(3, "1:02:05");
+  text.drawText(3, "1.02.05");
   CHECK(memcmp(&c.cell[48], &text.cell[48], 32) == 0 && c.cell[64] == 0);
   for (int percent = 0; percent <= 100; percent++) drawUpdate(c, percent);
   CHECK(c.cell[2 * COLS + 15] != 0);
