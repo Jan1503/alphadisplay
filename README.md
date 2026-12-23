@@ -90,9 +90,9 @@ pio device monitor
 
 ## Updating over WiFi
 
-Open the web UI, choose `firmware.bin` under **Firmware** and press **Update**. The file comes
-from `.pio/build/tinypico/` or from the artifacts of a GitHub Actions run. It takes about half a
-minute; stop the music first.
+Open the web UI, choose `firmware.bin` under **Firmware** and press **Update**. The file is
+attached to every [release](../../releases); your own builds end up in `.pio/build/tinypico/`.
+It takes about half a minute; stop the music first.
 
 The flash holds two versions. A new one is on trial until its web page has been reachable for a
 while. If it crashes or hangs before that, the previous version comes back by itself.
