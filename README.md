@@ -153,7 +153,7 @@ g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp s
 
 ![The display in 2009](docs/demo-2009.gif)
 
-- **2009:** Display built by hand on perfboard, driven by an ATmega1284P with firmware in BASCOM Basic
+- **2009:** Display built by hand on perfboard, driven by an ATmega32 with firmware in BASCOM Basic
 - **2023:** First ESP32 firmware with Bluetooth audio
 - **2026:** Rewrite with a new display driver, new effects and a web UI
 

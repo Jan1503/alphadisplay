@@ -2,7 +2,7 @@
 
 ## 2009: the build
 
-The first controller was a 40-pin AVR, an ATmega1284P, next to a Bluetooth module for the serial link.
+The first controller was a 40-pin AVR, an ATmega32, next to a Bluetooth module for the serial link.
 
 ### The first firmware
 
@@ -10,7 +10,7 @@ The first controller was a 40-pin AVR, an ATmega1284P, next to a Bluetooth modul
 
 | File | Compiled for | Content |
 |---|---|---|
-| [`14Segment_v1.bas`](bascom-2009/14Segment_v1.bas) (February 2009) | ATmega32, pin-compatible with the ATmega1284P | Welcome screen, spiral animation, scrolling text, and an unfinished command line for serial or Bluetooth |
+| [`14Segment_v1.bas`](bascom-2009/14Segment_v1.bas) (February 2009) | ATmega32 | Welcome screen, spiral animation, scrolling text, and an unfinished command line for serial or Bluetooth |
 | [`14Segment_v2_I2C.bas`](bascom-2009/14Segment_v2_I2C.bas) (March 2009) | ATmega88 | Display controller only; receives text over I2C |
 
 Personal details were removed and the files converted to UTF-8. BASCOM itself expects Windows-1252.
@@ -30,7 +30,7 @@ Personal details were removed and the files converted to UTF-8. BASCOM itself ex
 | ![Acrylic front panel, still with its protective film](photos/13-acrylic-front-1.jpg)<br>Acrylic front panel, still with its protective film | ![Acrylic front panel, second shot](photos/14-acrylic-front-2.jpg)<br>Acrylic front panel, second shot |
 | ![Wooden frame](photos/15-wooden-frame-1.jpg)<br>Wooden frame | ![Wooden frame, second shot](photos/16-wooden-frame-2.jpg)<br>Wooden frame, second shot |
 | ![Splash screen (cropped)](photos/17-splash-screen-cropped.jpg)<br>Splash screen (cropped) | ![Behind the red acrylic panel](photos/18-red-acrylic-glass.jpg)<br>Behind the red acrylic panel |
-| ![With the original ATmega1284P controller](photos/19-original-controller-board.jpg)<br>With the original ATmega1284P controller | ![With the ATmega1284P controller, second shot](photos/20-original-controller-board-2.jpg)<br>With the ATmega1284P controller, second shot |
+| ![With the original ATmega32 controller](photos/19-original-controller-board.jpg)<br>With the original ATmega32 controller | ![With the ATmega32 controller, second shot](photos/20-original-controller-board-2.jpg)<br>With the ATmega32 controller, second shot |
 
 The photos were resized, colour-corrected and stripped of metadata.
 
