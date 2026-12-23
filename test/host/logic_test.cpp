@@ -12,6 +12,7 @@
 #include "../../src/Effects.h"
 #include "../../src/FirmwareMark.h"
 #include "../../src/Font.h"
+#include "../../src/CoverArt.h"
 #include "../../src/Progress.h"
 #include "../../src/Savers.h"
 #include "../../src/Spectrum.h"
@@ -571,6 +572,72 @@ static void testMark() {
   CHECK(!other.found());
 }
 
+static void testCover() {
+  using Action = CoverArt::Action;
+  static uint8_t a[100], b[100], out[100];
+  const uint8_t jpeg[] = {0xFF, 0xD8, 1, 2, 3, 4};
+  char h[CoverArt::HANDLE + 1];
+  CoverArt c;
+  CHECK(c.next(0, h) == Action::None);
+  c.begin(a, b, sizeof(a), UINT32_MAX - 1);
+  CHECK(c.next(0, h) == Action::None);  // the phone cannot do it
+  c.supported();
+  CHECK(c.next(0, h) == Action::Connect && c.next(10, h) == Action::None);
+  c.link(false, 100);
+  CHECK(c.next(200, h) == Action::None && c.next(5100, h) == Action::Connect);
+  c.link(true, 6000);
+  CHECK(c.next(6100, h) == Action::None && c.next(6300, h) == Action::AskHandle && c.next(6301, h) == Action::None);
+  c.handle("");
+  CHECK(c.next(6400, h) == Action::None);
+  c.handle("1000001");
+  CHECK(c.next(6500, h) == Action::Load && strcmp(h, "1000001") == 0 && c.next(6501, h) == Action::None);
+  c.data(true, false, jpeg, 3);
+  CHECK(c.id() == 0);
+  c.data(true, true, jpeg + 3, 3);
+  CHECK(c.id() == UINT32_MAX && c.copy(out, sizeof(out)) == 6 && memcmp(out, jpeg, 6) == 0 && c.copy(out, 5) == 0);
+  CHECK(c.next(8000, h) == Action::AskHandle && c.next(12000, h) == Action::AskHandle && c.next(99000, h) == Action::None);
+
+  // Same album: the cover stays and is not loaded again
+  c.newTrack(100000);
+  CHECK(c.id() == 0 && c.copy(out, sizeof(out)) == 0);
+  c.handle("1000001");
+  CHECK(c.id() == UINT32_MAX && c.next(100100, h) == Action::None);
+
+  // The next track starts while a cover is still being sent
+  c.newTrack(200000);
+  c.handle("1000002");
+  CHECK(c.next(200100, h) == Action::Load);
+  c.newTrack(200200);
+  c.handle("1000003");
+  CHECK(c.next(200300, h) == Action::None);
+  c.data(true, true, jpeg, 6);
+  CHECK(c.id() == 0);
+  CHECK(c.next(200310, h) == Action::Load && strcmp(h, "1000003") == 0);
+  c.data(true, true, jpeg, 6);
+  CHECK(c.id() == 2);  // never 0
+
+  // Failed, too large and foreign data: three tries, then quiet
+  c.newTrack(300000);
+  c.handle("1000004");
+  CHECK(c.next(300001, h) == Action::Load);
+  c.data(false, true, nullptr, 0);
+  CHECK(c.next(300002, h) == Action::Load);
+  for (int i = 0; i < 50; i++) c.data(true, i == 49, jpeg, 6);
+  CHECK(c.next(300003, h) == Action::Load);
+  c.data(true, true, jpeg + 1, 5);
+  CHECK(c.next(300004, h) == Action::None && c.id() == 0);
+
+  // No answer
+  c.newTrack(400000);
+  c.handle("1000005");
+  CHECK(c.next(400001, h) == Action::Load && c.next(400002, h) == Action::None);
+  while (c.next(410000, h) == Action::AskHandle) {}
+  CHECK(c.next(420001, h) == Action::Load);
+  c.reset();
+  c.data(true, true, jpeg, 6);
+  CHECK(c.id() == 0 && c.next(500000, h) == Action::None);
+}
+
 int main() {
   testText();
   testCopy();
@@ -589,6 +656,7 @@ int main() {
   testProgress();
   testAlarm();
   testMark();
+  testCover();
   printf(failures ? "%d failures\n" : "All tests passed\n", failures);
   return failures != 0;
 }

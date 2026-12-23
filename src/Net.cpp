@@ -337,6 +337,19 @@ void appendJson(String& out, const char* text) {
   out += '"';
 }
 
+void sendCover() {
+  // A copy, because the next cover may arrive while a slow client still reads
+  auto* copy = static_cast<uint8_t*>(heap_caps_malloc(app::COVER_BYTES, MALLOC_CAP_SPIRAM));
+  const size_t size = copy ? app::copyCover(copy, app::COVER_BYTES) : 0;
+  server.sendHeader("Cache-Control", "no-store");
+  if (size) {
+    server.send_P(200, "image/jpeg", reinterpret_cast<const char*>(copy), size);
+  } else {
+    server.send(404, "text/plain", "No cover");
+  }
+  free(copy);
+}
+
 void sendState() {
   const Settings s = settingsGet();
   char title[app::TRACK_TEXT], artist[app::TRACK_TEXT];
@@ -377,6 +390,8 @@ void sendState() {
   appendJson(json, title);
   json += ",\"artist\":";
   appendJson(json, artist);
+  json += ",\"cover\":";
+  json += app::coverId();
   uint32_t position = 0, duration = 0;
   if (app::getProgress(position, duration)) {
     json += ",\"position\":";
@@ -556,6 +571,7 @@ void begin() {
   server.collectHeaders(headers, 1);
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", WEB_PAGE); });
   server.on("/api/state", HTTP_GET, sendState);
+  server.on("/api/cover", HTTP_GET, sendCover);
   server.on("/api/set", HTTP_POST, handleSet);
   server.on("/api/action", HTTP_POST, handleAction);
   server.on("/api/message", HTTP_POST, handleMessage);

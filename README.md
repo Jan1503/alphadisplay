@@ -19,6 +19,7 @@ nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 - **Night mode** that dims the display or turns it off
 - **Track info** with title, artist and album; long texts scroll, umlauts and accents are converted
 - **Track position** with a progress bar, and previous, play/pause and next in the web UI
+- **Album cover** in the web UI, sent by the phone over Bluetooth if it supports that (AVRCP 1.6)
 - **Alarm clock** with weekdays, snooze and a chime from the speaker
 - **Messages** from other devices, sent with a simple HTTP request
 - **Updates over WiFi** that fall back to the previous version if the new one fails
@@ -122,6 +123,7 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 | `src/Visuals.*` | Beat detection, rings, level meter, waterfall, fireworks |
 | `src/Savers.*` | Screensavers |
 | `src/Alarm.*` | Alarm time and chime |
+| `src/CoverArt.*` | Requests and collects the album cover |
 | `src/Progress.h` | Track position between the reports of the phone |
 | `src/Net.*`, `src/WebPage.h` | WiFi management, web UI and updates |
 | `src/Settings.cpp`, `src/State.h` | Stored settings and state shared between tasks |
@@ -135,7 +137,7 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 Run `pio run` once to fetch the libraries, then:
 
 ```
-g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
+g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp src/CoverArt.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
 ./logic_test
 ```
 

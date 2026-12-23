@@ -67,6 +67,12 @@ bool getProgress(uint32_t& positionMs, uint32_t& durationMs);
 // Runs a UTF-8 text across the display once.
 void showMessage(const char* text);
 
+// Cover of the track, 0 = none; changes with every cover
+uint32_t coverId();
+// JPEG, returns its size or 0
+size_t copyCover(uint8_t* out, size_t size);
+constexpr size_t COVER_BYTES = 128 * 1024;
+
 constexpr size_t TRACK_TEXT = 128;
 // Title and artist as shown on the display
 void getTrack(char (&title)[TRACK_TEXT], char (&artist)[TRACK_TEXT]);

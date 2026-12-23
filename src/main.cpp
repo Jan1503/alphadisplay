@@ -15,6 +15,7 @@
 #include "Alarm.h"
 #include "AlphaDisplay.h"
 #include "Canvas.h"
+#include "CoverArt.h"
 #include "Effects.h"
 #include "Font.h"
 #include "Net.h"
@@ -44,7 +45,12 @@ using app::TRACK_TEXT;
 I2SStream i2s;
 // Set the output in setup() only: a2dp(i2s) would crash here because the
 // AudioTools allocator is not initialised yet.
-BluetoothA2DPSink a2dp;
+class Receiver : public BluetoothA2DPSink {
+ protected:
+  // The library does not know covers
+  void app_rc_ct_callback(esp_avrc_ct_cb_event_t event, esp_avrc_ct_cb_param_t* param) override;
+} a2dp;
+CoverArt cover;
 AlphaDisplay display;
 Spectrum spectrum;
 Waveform waveform;
@@ -133,6 +139,9 @@ void app::showMessage(const char* text) {
   messageVersion++;
 }
 
+uint32_t app::coverId() { return cover.id(); }
+size_t app::copyCover(uint8_t* out, size_t size) { return cover.copy(out, size); }
+
 void app::media(Media key) {
   if (!connected) return;
   switch (key) {
@@ -175,10 +184,15 @@ void onMetadata(uint8_t id, const uint8_t* value) {
       setProgress([](Progress& p, uint32_t, uint32_t ms) { p.durationMs = ms; },
                   strtoul(reinterpret_cast<const char*>(value), nullptr, 10));
       return;
+    case ESP_AVRC_MD_ATTR_COVER_ART:
+      Serial.printf("Cover: name '%s'\n", reinterpret_cast<const char*>(value));
+      cover.handle(reinterpret_cast<const char*>(value));
+      return;
     default: return;
   }
   char text[TRACK_TEXT];
   toDisplayText(reinterpret_cast<const char*>(value), text, sizeof(text));
+  if (field == TITLE && strcmp(text, sharedTrack.text[TITLE]) != 0) cover.newTrack(millis());
   // Only this task writes the track, so it may read it without the lock. The
   // first title after connecting may already be half over.
   if (field == TITLE && sharedTrack.text[TITLE][0] && strcmp(text, sharedTrack.text[TITLE]) != 0) {
@@ -193,6 +207,7 @@ void onConnection(esp_a2d_connection_state_t state, void*) {
   } else if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
     playing = false;
     connected = false;
+    cover.reset();
     setProgress([](Progress& p, uint32_t, uint32_t) { p = Progress(); });
     for (int f = 0; f < TRACK_FIELDS; f++) setTrackField(f, "");
   }
@@ -215,6 +230,48 @@ void onPlayStatus(esp_avrc_playback_stat_t status) {
 
 void onPosition(uint32_t ms) {
   setProgress([](Progress& p, uint32_t now, uint32_t position) { p.report(position, now); }, ms);
+}
+
+void Receiver::app_rc_ct_callback(esp_avrc_ct_cb_event_t event, esp_avrc_ct_cb_param_t* param) {
+  switch (event) {
+    case ESP_AVRC_CT_COVER_ART_STATE_EVT: {
+      const bool up = param->cover_art_state.state == ESP_AVRC_COVER_ART_CONNECTED;
+      Serial.printf("Cover: link %s, reason %d\n", up ? "up" : "down", param->cover_art_state.reason);
+      cover.link(up, millis());
+      return;
+    }
+    case ESP_AVRC_CT_COVER_ART_DATA_EVT: {
+      const auto& data = param->cover_art_data;
+      const bool ok = data.status == ESP_BT_STATUS_SUCCESS;
+      cover.data(ok, data.final, data.p_data, data.data_len);
+      if (!ok || data.final) Serial.printf("Cover: transfer ended, status %d\n", data.status);
+      return;
+    }
+    case ESP_AVRC_CT_REMOTE_FEATURES_EVT:
+      Serial.printf("Cover: phone features %04x\n", param->rmt_feats.tg_feat_flag);
+      if (param->rmt_feats.tg_feat_flag & ESP_AVRC_FEAT_FLAG_TG_COVER_ART) cover.supported();
+      break;
+    default: break;
+  }
+  BluetoothA2DPSink::app_rc_ct_callback(event, param);
+}
+
+// Asks the phone for the cover. Runs in the loop task.
+void coverLoop() {
+  constexpr uint16_t PACKET = 512;    // small, internal memory is scarce
+  constexpr uint8_t TRANSACTION = 9;  // not used by the library
+  if (!connected) return;
+  char handle[CoverArt::HANDLE + 1];
+  switch (cover.next(millis(), handle)) {
+    case CoverArt::Action::None: break;
+    case CoverArt::Action::Connect: esp_avrc_ct_cover_art_connect(PACKET); break;
+    case CoverArt::Action::AskHandle:
+      esp_avrc_ct_send_metadata_cmd(TRANSACTION, ESP_AVRC_MD_ATTR_COVER_ART);
+      break;
+    case CoverArt::Action::Load:
+      esp_avrc_ct_cover_art_get_linked_thumbnail(reinterpret_cast<uint8_t*>(handle));
+      break;
+  }
 }
 
 // ---- Alarm sound ------------------------------------------------------------
@@ -486,7 +543,7 @@ void drawClock(uint32_t elapsedMs) {
   localtime_r(&now, &t);
   char text[32];
   canvas.clear();
-  snprintf(text, sizeof(text), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
+  snprintf(text, sizeof(text), "%02d.%02d.%02d", t.tm_hour, t.tm_min, t.tm_sec);
   canvas.drawCentered(1, text);
   snprintf(text, sizeof(text), "%s %04d-%02d-%02d", DAYS[t.tm_wday % 7],
            t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
@@ -857,6 +914,10 @@ void setup() {
   heap_caps_malloc_extmem_enable(256);  // larger blocks preferably go to PSRAM
   if (!psramFound()) Serial.println("PSRAM missing, WiFi will not start");
   ring = static_cast<int16_t*>(allocLarge(RING_SIZE * sizeof(int16_t)));
+  if (psramFound()) {
+    cover.begin(static_cast<uint8_t*>(allocLarge(app::COVER_BYTES)),
+                static_cast<uint8_t*>(allocLarge(app::COVER_BYTES)), app::COVER_BYTES, esp_random());
+  }
   settingsBegin();
   // setup() runs on core 1, so the display interrupt ends up there too.
   if (!display.begin()) Serial.println("Display: failed to start");
@@ -892,6 +953,7 @@ void setup() {
 
 void loop() {
   net::loop();
+  coverLoop();
   settingsLoop();
   delay(5);
 }

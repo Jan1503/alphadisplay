@@ -14,7 +14,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,san
 main{max-width:34rem;margin:0 auto;padding:1.25rem 1rem 3rem}
 h1{font-size:1.35rem;margin:0}
 h2{font-size:1rem;margin:0 0 .75rem}
-#now{color:var(--dim);margin:.15rem 0 .5rem;overflow-wrap:anywhere}
+#top{display:flex;align-items:center;gap:1rem;margin:.15rem 0 .5rem}
+#now{color:var(--dim);margin:0;min-width:0;overflow-wrap:anywhere}
+#cover{width:7.5rem;height:7.5rem;object-fit:cover;border-radius:8px;flex:none;margin:.5rem 0}
 progress{width:100%;height:8px;accent-color:var(--acc)}
 #time{color:var(--dim);font-size:.9rem;font-variant-numeric:tabular-nums}
 #player{margin-bottom:1.25rem}
@@ -41,7 +43,7 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 #msg{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;max-width:92vw}
 #msg:empty{display:none}
 </style></head><body><main>
-<h1>Alphadisplay</h1><p id="now">Connecting …</p>
+<h1>Alphadisplay</h1><div id="top"><img id="cover" alt="Cover" hidden><p id="now">Connecting …</p></div>
 <div id="player" hidden><div id="track"><progress id="bar" max="1" value="0" aria-label="Track position"></progress><span id="time"></span></div>
 <div class="btns"><button data-do="previoustrack">Previous</button><button id="pp">Play</button><button data-do="nexttrack">Next</button></div></div>
 
@@ -121,7 +123,7 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 <script>
 const $=i=>document.getElementById(i),boxes=[...document.querySelectorAll('[data-v]')],savers=[...document.querySelectorAll('[data-s]')],
  two=n=>String(n).padStart(2,'0'),clock=m=>two(m/60|0)+':'+two(m%60),mins=t=>t.split(':').reduce((a,b)=>a*60+ +b,0);
-let mt,first=true,playing=false,pos=0,dur=0,busy=false;
+let mt,first=true,playing=false,pos=0,dur=0,busy=false,shown=0;
 $('days').innerHTML=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<label>'+d+'<input type="checkbox"></label>').join('');
 const days=[...document.querySelectorAll('#days input')];
 function say(t){$('msg').textContent=t;clearTimeout(mt);mt=setTimeout(()=>$('msg').textContent='',4000)}
@@ -138,7 +140,8 @@ function fill(s){
  $('signal').textContent=s.signal?'Signal: '+s.signal+' dBm ('+(s.signal>-60?'strong':s.signal>-75?'medium':'weak')+')':'';
  $('version').textContent='Installed: '+s.version+(s.trial?' (being checked)':'');
  $('uerr').textContent=s.rolledBack?'The last update did not start properly. The previous version is active.':'';$('uerr').hidden=!s.rolledBack;
- $('now').textContent=s.playing?(s.track?s.track+(s.artist?' – '+s.artist:''):'Playing'):s.bt?'Connected, not playing':'No Bluetooth device connected';
+ if(s.cover!=shown){shown=s.cover;if(shown)$('cover').src='/api/cover?v='+shown;else $('cover').hidden=true}
+ $('now').textContent=s.bt&&s.track?s.track+(s.artist?' – '+s.artist:'')+(playing?'':' (paused)'):playing?'Playing':s.bt?'Connected, not playing':'No Bluetooth device connected';
  put($('brightness'),s.brightness);boxes.forEach(b=>b.checked=s.visuals>>b.dataset.v&1);
  if(![...$('change').options].some(o=>o.value==s.change))$('change').add(new Option(s.change+' seconds',s.change));
  put($('change'),s.change);$('title').checked=s.title;$('clock').checked=s.clock;$('flap').checked=s.flap;$('volume').checked=s.volume;
@@ -158,6 +161,7 @@ savers.forEach(b=>b.onchange=()=>set({savers:savers.reduce((a,x)=>a|(x.checked<<
 days.forEach(b=>b.onchange=()=>set({alarmDays:days.reduce((a,x,i)=>a|(x.checked<<i),0)}));
 const act=d=>post('/api/action',{do:d}).then(()=>setTimeout(load,700)).catch(e=>say('Error: '+e.message));
 document.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>act(b.dataset.do));
+$('cover').onload=()=>$('cover').hidden=!shown;$('cover').onerror=()=>{$('cover').hidden=true;shown=-1};
 $('pp').onclick=()=>act(playing?'pause':'play');
 setInterval(()=>{if(playing&&(!dur||pos<dur)){pos++;track()}},1000);
 $('mf').onsubmit=async e=>{e.preventDefault();try{await post('/api/message',{text:$('mt').value});$('mt').value='';say('Sent')}catch(x){say(x.message)}};
