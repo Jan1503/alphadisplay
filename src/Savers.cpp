@@ -508,3 +508,19 @@ void drawBigClock(Canvas& canvas, int hour, int minute, bool colon) {
     canvas.cell[r * COLS + 8] = SEG_MID_LEFT | SEG_LEFT_UP | SEG_LEFT_LOW;
   }
 }
+
+// ---- Alarm ------------------------------------------------------------------
+
+void drawAlarm(Canvas& canvas, uint32_t ms, int hour, int minute) {
+  if (ms % 5000 >= 2500) {
+    if (ms % 500 < 350) drawBigClock(canvas, hour, minute, true);
+    return;
+  }
+  static const char* const BELL[ROWS] = {"   __   ", "  /  \\  ", " |    ! ", " /____\\ ", "   \\/   "};
+  const bool right = ms / 120 % 2;
+  for (int r = 0; r < ROWS; r++) drawArt(canvas, r, right ? 5 : 3, BELL[r]);
+  for (int r = 1; r < 4; r++) {
+    drawArt(canvas, r, 0, right ? "(" : "((");
+    drawArt(canvas, r, 14, right ? "))" : " )");
+  }
+}

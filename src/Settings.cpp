@@ -26,6 +26,9 @@ void clampValues(Settings& s) {
   s.savers &= ALL_SAVERS;
   if (s.nightBrightness < 5) s.nightBrightness = 5;
   if (s.night > Night::Dark) s.night = Night::Off;
+  s.alarmTime %= DAY_MINUTES;
+  s.alarmDays &= 0x7F;
+  s.alarmVolume = constrain(s.alarmVolume, 1, 100);
   s.nightFrom %= DAY_MINUTES;
   s.nightTo %= DAY_MINUTES;
   s.changeSeconds = constrain(s.changeSeconds, 10, 3600);
@@ -49,6 +52,10 @@ void settingsBegin() {
   current.changeSeconds = prefs.getUShort("change", VISUAL_CHANGE_S);
   current.showTitle = prefs.getBool("title", true);
   current.showClock = prefs.getBool("clock", true);
+  current.alarm = prefs.getBool("alarm", false);
+  current.alarmTime = prefs.getUShort("atime", 7 * 60);
+  current.alarmDays = prefs.getUChar("adays", 0x1F);
+  current.alarmVolume = prefs.getUChar("avol", 40);
   current.ticker[0] = 0;
   if (prefs.isKey("ticker")) prefs.getString("ticker", current.ticker, sizeof(current.ticker));
   prefs.end();
@@ -93,6 +100,10 @@ void settingsLoop() {
   if (current.changeSeconds != saved.changeSeconds) prefs.putUShort("change", current.changeSeconds);
   if (current.showTitle != saved.showTitle) prefs.putBool("title", current.showTitle);
   if (current.showClock != saved.showClock) prefs.putBool("clock", current.showClock);
+  if (current.alarm != saved.alarm) prefs.putBool("alarm", current.alarm);
+  if (current.alarmTime != saved.alarmTime) prefs.putUShort("atime", current.alarmTime);
+  if (current.alarmDays != saved.alarmDays) prefs.putUChar("adays", current.alarmDays);
+  if (current.alarmVolume != saved.alarmVolume) prefs.putUChar("avol", current.alarmVolume);
   if (strcmp(current.ticker, saved.ticker) != 0) prefs.putString("ticker", current.ticker);
   prefs.end();
   saved = current;

@@ -23,6 +23,10 @@ struct Settings {
   Night night;
   uint8_t nightBrightness;
   uint16_t nightFrom, nightTo;  // minutes since midnight
+  bool alarm;
+  uint16_t alarmTime;   // minutes since midnight
+  uint8_t alarmDays;    // bit mask, bit 0 = Monday
+  uint8_t alarmVolume;  // percent
   char ticker[TICKER_TEXT];  // UTF-8
 };
 
@@ -41,11 +45,27 @@ void settingsLoop();
 
 namespace app {
 
+enum class Media : uint8_t { Play, Pause, Next, Previous };
+enum class AlarmCommand : uint8_t { None, Test, Stop, Snooze };
+enum class AlarmState : uint8_t { Off, Ringing, Snoozing };
+
 extern std::atomic<bool> connected;  // Bluetooth connected
 extern std::atomic<bool> playing;
 extern std::atomic<bool> nextVisual;     // request: next visual
 extern std::atomic<bool> nextSaver;      // request: start the next screensaver
 extern std::atomic<bool> tickerRequest;  // request: show the ticker now
+
+extern std::atomic<AlarmCommand> alarmCommand;
+extern std::atomic<AlarmState> alarmState;
+
+// Sends a key press to the phone. Call from the loop task only.
+void media(Media key);
+// Gives the shared antenna to WiFi; phones cannot connect meanwhile.
+void preferWifi(bool wifi);
+// Position and length of the track; false if unknown
+bool getProgress(uint32_t& positionMs, uint32_t& durationMs);
+// Runs a UTF-8 text across the display once.
+void showMessage(const char* text);
 
 constexpr size_t TRACK_TEXT = 128;
 // Title and artist as shown on the display

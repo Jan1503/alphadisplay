@@ -3,16 +3,29 @@
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
 
 #include "Canvas.h"
+#include "FirmwareMark.h"
 #include "State.h"
 #include "WebPage.h"
 #include "config.h"
 
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "unknown"
+#endif
+
+// Replaces the default of the Arduino core, which accepts every new firmware at
+// once. Here it stays on trial until confirmUpdate().
+extern "C" bool verifyRollbackLater() { return true; }
+
 namespace net {
 
+std::atomic<int> updatePercent{-1};
 std::atomic<NetMode> mode{NetMode::Offline};
 std::atomic<Join> join{Join::None};
 std::atomic<uint32_t> ip{0};
@@ -136,6 +149,9 @@ void startSetup() {
 void startConnect() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
+  // Several access points may share the name: take the strongest, not the first
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   dropReason = 0;
   if (newData) join = Join::Trying;
   WiFi.begin(ssid, pass[0] ? pass : nullptr);
@@ -149,7 +165,8 @@ void online() {
   lastError = Join::None;
   join = Join::None;
   ip = static_cast<uint32_t>(WiFi.localIP());
-  Serial.printf("WiFi: connected, http://%s\n", WiFi.localIP().toString().c_str());
+  Serial.printf("WiFi: connected, http://%s, %d dBm, channel %d\n", WiFi.localIP().toString().c_str(),
+                static_cast<int>(WiFi.RSSI()), static_cast<int>(WiFi.channel()));
   if (!wasOnline) {
     wasOnline = true;
     if (MDNS.begin(HOST_NAME)) MDNS.addService("http", "tcp", 80);
@@ -179,6 +196,129 @@ void connectFailed() {
   }
 }
 
+// ---- Firmware update --------------------------------------------------------
+
+std::atomic<bool> onTrial{false};  // new firmware, not confirmed yet
+uint8_t* image = nullptr;  // received firmware
+size_t imageSize = 0;
+uint32_t restartMs = 0;
+String updateError;
+FirmwareMark mark;  // also puts the mark into this firmware
+
+// Runs in the timer task, so it also works if loop() hangs.
+void checkTrial(void*) {
+  static uint32_t seconds = 0;
+  if (!onTrial || app::playing) return;
+  if (++seconds >= UPDATE_TRIAL_MS / 1000) esp_ota_mark_app_invalid_rollback_and_reboot();
+}
+
+void beginTrial() {
+  esp_ota_img_states_t status;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &status) != ESP_OK ||
+      status != ESP_OTA_IMG_PENDING_VERIFY) {
+    return;
+  }
+  Serial.println("Update: new firmware on trial");
+  onTrial = true;
+  esp_timer_create_args_t args = {};
+  args.callback = checkTrial;
+  args.name = "trial";
+  esp_timer_handle_t timer;
+  if (esp_timer_create(&args, &timer) == ESP_OK) esp_timer_start_periodic(timer, 1000000);
+}
+
+// The web page can be reached, so another update is possible.
+void confirmUpdate() {
+  if (!onTrial || millis() < UPDATE_CONFIRM_MS) return;
+  if (state != State::Online && state != State::Setup) return;
+  onTrial = false;
+  esp_ota_mark_app_valid_cancel_rollback();
+  Serial.println("Update: new firmware confirmed");
+}
+
+void endUpdate() {
+  free(image);
+  image = nullptr;
+  updatePercent = -1;
+  app::preferWifi(false);
+}
+
+// Called for every part of the upload. Everything is collected in PSRAM first:
+// writing the flash meanwhile would cost most of the WiFi packets.
+void receiveUpdate() {
+  HTTPRaw& raw = server.raw();
+  switch (raw.status) {
+    case RAW_START:
+      updateError = "";
+      mark = FirmwareMark();
+      imageSize = server.clientContentLength();
+      if (server.header("X-Alphadisplay") != "1") {
+        updateError = "forbidden";
+      } else if (app::playing) {
+        updateError = "Stop the music first";
+      } else if (onTrial) {
+        updateError = "The last update is still being checked, try again in a minute";
+      } else if (imageSize < 100000 || imageSize > esp_ota_get_next_update_partition(nullptr)->size) {
+        updateError = "This is not a firmware file";
+      } else if (!(image = static_cast<uint8_t*>(heap_caps_malloc(imageSize, MALLOC_CAP_SPIRAM)))) {
+        updateError = "Not enough memory, please restart the device";
+      } else {
+        updatePercent = 0;
+        server.client().setTimeout(UPDATE_TIMEOUT_MS);
+        app::preferWifi(true);
+        Serial.println("Update: receiving");
+      }
+      break;
+    case RAW_WRITE:
+      if (!image) break;
+      memcpy(image + raw.totalSize - raw.currentSize, raw.buf, raw.currentSize);
+      mark.feed(raw.buf, raw.currentSize);
+      updatePercent = static_cast<uint64_t>(raw.totalSize) * 50 / imageSize;
+      break;
+    case RAW_END: break;
+    case RAW_ABORTED:
+      Serial.printf("Update: connection lost after %u bytes\n", static_cast<unsigned>(raw.totalSize));
+      if (image) endUpdate();
+      break;
+  }
+}
+
+// Writes the received image, the running firmware stays untouched.
+bool installUpdate() {
+  if (!mark.found()) {
+    updateError = "This is not an Alphadisplay firmware";
+    return false;
+  }
+  constexpr size_t CHUNK = 16384;
+  bool ok = Update.begin(imageSize);
+  for (size_t at = 0; ok && at < imageSize; at += CHUNK) {
+    const size_t size = min(CHUNK, imageSize - at);
+    ok = Update.write(image + at, size) == size;
+    updatePercent = 50 + static_cast<uint64_t>(at) * 50 / imageSize;
+    delay(5);  // the display and the network need some time, too
+  }
+  if (ok && Update.end()) return true;  // also checks the checksum
+  updateError = Update.errorString();
+  Update.abort();
+  return false;
+}
+
+void finishUpdate() {
+  if (image) {
+    Serial.println("Update: received, writing");
+    if (installUpdate()) {
+      Serial.println("Update: complete, restarting");
+      updatePercent = 100;
+      server.send(200, "text/plain", "ok");
+      restartMs = millis() | 1;
+      return;
+    }
+    endUpdate();
+  }
+  Serial.printf("Update: rejected, %s\n", updateError.c_str());
+  server.send(updateError == "forbidden" ? 403 : 400, "text/plain", updateError);
+}
+
 // ---- HTTP -------------------------------------------------------------------
 
 void appendJson(String& out, const char* text) {
@@ -202,7 +342,7 @@ void sendState() {
   char title[app::TRACK_TEXT], artist[app::TRACK_TEXT];
   app::getTrack(title, artist);
   String json;
-  json.reserve(1100);
+  json.reserve(1500);
   json += "{\"brightness\":";
   json += s.brightness;
   json += ",\"visuals\":";
@@ -237,10 +377,35 @@ void sendState() {
   appendJson(json, title);
   json += ",\"artist\":";
   appendJson(json, artist);
+  uint32_t position = 0, duration = 0;
+  if (app::getProgress(position, duration)) {
+    json += ",\"position\":";
+    json += position / 1000;
+    json += ",\"duration\":";
+    json += duration / 1000;
+  }
+  json += ",\"alarm\":";
+  json += s.alarm ? "true" : "false";
+  json += ",\"alarmTime\":";
+  json += s.alarmTime;
+  json += ",\"alarmDays\":";
+  json += s.alarmDays;
+  json += ",\"alarmVolume\":";
+  json += s.alarmVolume;
+  json += ",\"alarmState\":";
+  json += static_cast<int>(app::alarmState.load());
+  json += ",\"version\":\"" FIRMWARE_VERSION "\",\"trial\":";
+  json += onTrial ? "true" : "false";
+  json += ",\"rolledBack\":";
+  json += esp_ota_get_last_invalid_partition() ? "true" : "false";
   json += ",\"setup\":";
   json += state == State::Setup ? "true" : "false";
   json += ",\"ssid\":";
   appendJson(json, ssid);
+  if (state == State::Online) {
+    json += ",\"signal\":";
+    json += WiFi.RSSI();
+  }
   json += ",\"wifiError\":";
   json += static_cast<int>(lastError);
   json += ",\"heap\":";
@@ -273,6 +438,10 @@ void handleSet() {
     s.nightBrightness = constrain(server.arg("nightBrightness").toInt(), 5, 255);
   }
   if (server.hasArg("nightFrom")) s.nightFrom = constrain(server.arg("nightFrom").toInt(), 0, 1439);
+  if (server.hasArg("alarm")) s.alarm = server.arg("alarm") == "1";
+  if (server.hasArg("alarmTime")) s.alarmTime = constrain(server.arg("alarmTime").toInt(), 0, 1439);
+  if (server.hasArg("alarmDays")) s.alarmDays = server.arg("alarmDays").toInt() & 0x7F;
+  if (server.hasArg("alarmVolume")) s.alarmVolume = constrain(server.arg("alarmVolume").toInt(), 1, 100);
   if (server.hasArg("nightTo")) s.nightTo = constrain(server.arg("nightTo").toInt(), 0, 1439);
   if (server.hasArg("ticker")) copyUtf8(s.ticker, server.arg("ticker").c_str(), sizeof(s.ticker));
   settingsSet(s);
@@ -285,6 +454,24 @@ void handleAction() {
   if (action == "next") app::nextVisual = true;
   if (action == "saver") app::nextSaver = true;
   if (action == "ticker") app::tickerRequest = true;
+  if (action == "alarmtest") app::alarmCommand = app::AlarmCommand::Test;
+  if (action == "alarmstop") app::alarmCommand = app::AlarmCommand::Stop;
+  if (action == "alarmsnooze") app::alarmCommand = app::AlarmCommand::Snooze;
+  server.send(204);
+  if (action == "play") app::media(app::Media::Play);
+  if (action == "pause") app::media(app::Media::Pause);
+  if (action == "nexttrack") app::media(app::Media::Next);
+  if (action == "previoustrack") app::media(app::Media::Previous);
+}
+
+void handleMessage() {
+  if (!allowed()) return;
+  const String text = server.arg("text");
+  if (text.isEmpty()) {
+    server.send(400, "text/plain", "The text is missing");
+    return;
+  }
+  app::showMessage(text.c_str());
   server.send(204);
 }
 
@@ -371,6 +558,8 @@ void begin() {
   server.on("/api/state", HTTP_GET, sendState);
   server.on("/api/set", HTTP_POST, handleSet);
   server.on("/api/action", HTTP_POST, handleAction);
+  server.on("/api/message", HTTP_POST, handleMessage);
+  server.on("/api/update", HTTP_POST, finishUpdate, receiveUpdate);
   server.on("/api/networks", HTTP_GET, sendNetworks);
   server.on("/api/scan", HTTP_POST, handleScan);
   server.on("/api/wifi", HTTP_POST, handleWifi);
@@ -379,10 +568,13 @@ void begin() {
     server.send(302);
   });
   retryIn(0);
+  beginTrial();
 }
 
 void loop() {
   const uint32_t now = millis();
+  confirmUpdate();
+  if (restartMs && now - restartMs > 1500) ESP.restart();
   if (state != State::Idle || wasOnline) server.handleClient();
 
   if (scanning) {

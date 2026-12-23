@@ -1,14 +1,18 @@
 // Tests of the hardware-independent logic, run on a PC. See README.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
 #include <initializer_list>
 
+#include "../../src/Alarm.h"
 #include "../../src/Canvas.h"
 #include "../../src/Effects.h"
+#include "../../src/FirmwareMark.h"
 #include "../../src/Font.h"
+#include "../../src/Progress.h"
 #include "../../src/Savers.h"
 #include "../../src/Spectrum.h"
 #include "../../src/State.h"
@@ -481,6 +485,92 @@ static void testVisuals() {
   CHECK(most > 50 && litCount(c) == 0);
 }
 
+static void testProgress() {
+  Progress p;
+  CHECK(!p.known());
+  p.run(true, 1000);
+  p.report(UINT32_MAX, 1000);
+  CHECK(!p.known());
+  p.report(60000, 5000);
+  CHECK(p.known() && p.at(7000) == 62000);
+  p.durationMs = 61000;
+  CHECK(p.at(7000) == 61000);  // never beyond the end
+  p.durationMs = 200000;
+  p.run(false, 8000);
+  CHECK(p.at(90000) == 63000);
+  p.run(true, 90000);
+  p.run(true, 91000);  // both phone events may report the same
+  CHECK(p.at(92000) == 65000);
+  p.newTrack(100000);
+  CHECK(p.at(101000) == 1000 && p.durationMs == 0);
+  p.report(500, 110000);  // position first, title afterwards
+  p.newTrack(110200);
+  CHECK(p.at(111000) == 1500);
+  p.report(1000, UINT32_MAX - 499);  // millis() wraps
+  CHECK(p.at(500) == 2000);
+
+  Canvas c, text;
+  drawProgress(c, 83000, 245000);
+  text.drawText(3, "1:23        4:05");
+  CHECK(memcmp(&c.cell[48], &text.cell[48], 32) == 0);
+  CHECK(c.cell[64 + 4] == (SEG_LEFT_UP | SEG_LEFT_LOW | SEG_VERT_UP | SEG_VERT_LOW));
+  CHECK(c.cell[64 + 5] == (SEG_MID_LEFT | SEG_MID_RIGHT) && c.cell[79] == c.cell[64 + 5]);
+  drawProgress(c, 245000, 245000);
+  CHECK(c.cell[79] == (SEG_LEFT_UP | SEG_LEFT_LOW | SEG_VERT_UP | SEG_VERT_LOW));
+  drawProgress(c, 4000000000u, 4294967295u);
+  c.clear();
+  drawProgress(c, 3725000, 0);
+  text.drawText(3, "1:02:05");
+  CHECK(memcmp(&c.cell[48], &text.cell[48], 32) == 0 && c.cell[64] == 0);
+  for (int percent = 0; percent <= 100; percent++) drawUpdate(c, percent);
+  CHECK(c.cell[2 * COLS + 15] != 0);
+}
+
+static void testAlarm() {
+  AlarmTimer timer;
+  int rings = 0;
+  for (int minute = 0; minute < 7 * 1440; minute++) {
+    for (int i = 0; i < 5; i++) rings += timer.due(minute / 1440, minute % 1440, true, 420, 0x1F);
+  }
+  CHECK(rings == 5);
+  CHECK(!timer.due(5, 420, true, 420, 0x1F) && !timer.due(0, 420, false, 420, 0x7F));
+  CHECK(timer.due(6, 420, true, 420, 0x40) && !timer.due(6, 420, true, 420, 0x40));
+
+  // Gets louder, never clips or jumps, block borders do not matter
+  constexpr int RATE = 44100;
+  static int16_t whole[2 * RATE * 4], part[2 * 256];
+  renderChime(whole, RATE * 4, RATE * 20, RATE, 1.0f);
+  int peak = 0, jump = 0;
+  for (int i = 0; i < RATE * 4; i++) {
+    CHECK(whole[2 * i] == whole[2 * i + 1]);
+    peak = std::max(peak, abs(whole[2 * i]));
+    if (i) jump = std::max(jump, abs(whole[2 * i] - whole[2 * i - 2]));
+  }
+  printf("Chime: peak %d, largest step %d\n", peak, jump);
+  CHECK(peak > 12000 && peak < 21000 && jump < 5000);
+  renderChime(part, 256, RATE * 20 + 512, RATE, 1.0f);
+  CHECK(memcmp(part, &whole[1024], sizeof(part)) == 0);
+  renderChime(part, 256, 1000, RATE, 0.01f);
+  for (int16_t v : part) CHECK(abs(v) < 60);
+
+  for (uint32_t t = 0; t < 10000; t += 20) {
+    Canvas c;
+    drawAlarm(c, t, 7, 0);
+  }
+}
+
+static void testMark() {
+  const char* text = "xx@Alph@Alphadisplay firmware@yy";
+  FirmwareMark mark;
+  for (const char* p = text; *p; p++) {  // split everywhere
+    mark.feed(reinterpret_cast<const uint8_t*>(p), 1);
+    CHECK(mark.found() == (p - text >= 29));
+  }
+  FirmwareMark other;
+  other.feed(reinterpret_cast<const uint8_t*>("@Alphadisplay firmwar"), 21);
+  CHECK(!other.found());
+}
+
 int main() {
   testText();
   testCopy();
@@ -496,6 +586,9 @@ int main() {
   testFlap();
   testSavers();
   testVisuals();
+  testProgress();
+  testAlarm();
+  testMark();
   printf(failures ? "%d failures\n" : "All tests passed\n", failures);
   return failures != 0;
 }

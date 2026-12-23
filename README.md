@@ -18,6 +18,10 @@ nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 - **Volume display** when the phone changes the volume
 - **Night mode** that dims the display or turns it off
 - **Track info** with title, artist and album; long texts scroll, umlauts and accents are converted
+- **Track position** with a progress bar, and previous, play/pause and next in the web UI
+- **Alarm clock** with weekdays, snooze and a chime from the speaker
+- **Messages** from other devices, sent with a simple HTTP request
+- **Updates over WiFi** that fall back to the previous version if the new one fails
 - **Text effects**: a boot animation, a "decrypt" transition between screens and titles that flip in
   like on a departure board
 - **Web UI** for brightness, visuals, clock and a custom ticker text
@@ -83,6 +87,29 @@ pio device monitor
 - The clock gets its time from the internet and is set to Central European time. Change
   `TIME_ZONE` in [`src/config.h`](src/config.h) for other zones.
 
+## Updating over WiFi
+
+Open the web UI, choose `firmware.bin` under **Firmware** and press **Update**. The file comes
+from `.pio/build/tinypico/` or from the artifacts of a GitHub Actions run. It takes about half a
+minute; stop the music first.
+
+The flash holds two versions. A new one is on trial until its web page has been reachable for a
+while. If it crashes or hangs before that, the previous version comes back by itself.
+
+> Devices with a firmware from before the partition table in [`partitions.csv`](partitions.csv)
+> need one last upload over USB. Settings and WiFi credentials are kept.
+
+## Sending messages
+
+Any device in the network can run a text across the display:
+
+```
+curl -H "X-Alphadisplay: 1" --data-urlencode "text=Laundry is done" http://alphadisplay.local/api/message
+```
+
+The header is required, so that other web sites cannot send requests in your name. In the iPhone
+Shortcuts app, use *Get Contents of URL* with method POST, the header and a form field `text`.
+
 ## Code overview
 
 | File | Content |
@@ -94,19 +121,21 @@ pio device monitor
 | `src/Effects.*` | Boot animation, transitions, volume display, waveform |
 | `src/Visuals.*` | Beat detection, rings, level meter, waterfall, fireworks |
 | `src/Savers.*` | Screensavers |
-| `src/Net.*`, `src/WebPage.h` | WiFi management and web UI |
+| `src/Alarm.*` | Alarm time and chime |
+| `src/Progress.h` | Track position between the reports of the phone |
+| `src/Net.*`, `src/WebPage.h` | WiFi management, web UI and updates |
 | `src/Settings.cpp`, `src/State.h` | Stored settings and state shared between tasks |
 | `src/main.cpp` | Bluetooth callbacks and the UI task |
-| `tools/libc_time_to_flash.py` | Build step that frees fast memory (IRAM) |
+| `tools/` | Build steps: free fast memory (IRAM), version number |
 | `legacy/` | Original 2023 firmware and photos of the 2009 build |
 
 ### Tests
 
-`Canvas`, `Spectrum`, `Effects`, `Visuals` and `Savers` do not depend on the hardware and are tested on a PC.
+`Canvas`, `Spectrum`, `Effects`, `Visuals`, `Savers` and `Alarm` do not depend on the hardware and are tested on a PC.
 Run `pio run` once to fetch the libraries, then:
 
 ```
-g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
+g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
 ./logic_test
 ```
 

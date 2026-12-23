@@ -9,12 +9,16 @@
 #include "BluetoothA2DPSink.h"
 
 #include <atomic>
+#include <esp_coexist.h>
 #include <time.h>
 
+#include "Alarm.h"
 #include "AlphaDisplay.h"
 #include "Canvas.h"
 #include "Effects.h"
+#include "Font.h"
 #include "Net.h"
+#include "Progress.h"
 #include "Savers.h"
 #include "Spectrum.h"
 #include "State.h"
@@ -27,6 +31,8 @@ std::atomic<bool> playing{false};
 std::atomic<bool> nextVisual{false};
 std::atomic<bool> nextSaver{false};
 std::atomic<bool> tickerRequest{false};
+std::atomic<AlarmCommand> alarmCommand{AlarmCommand::None};
+std::atomic<AlarmState> alarmState{AlarmState::Off};
 }  // namespace app
 
 namespace {
@@ -75,6 +81,17 @@ struct Track {
 Track sharedTrack = {};
 std::atomic<uint32_t> trackVersion{0};
 portMUX_TYPE trackLock = portMUX_INITIALIZER_UNLOCKED;
+Progress progress;  // also behind trackLock
+
+char sharedMessage[TICKER_TEXT] = "";  // also behind trackLock
+std::atomic<uint32_t> messageVersion{0};
+
+void setProgress(void (*change)(Progress&, uint32_t now, uint32_t value), uint32_t value = 0) {
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&trackLock);
+  change(progress, now, value);
+  portEXIT_CRITICAL(&trackLock);
+}
 
 void setTrackField(int field, const char* text) {
   portENTER_CRITICAL(&trackLock);
@@ -90,6 +107,40 @@ void app::getTrack(char (&title)[TRACK_TEXT], char (&artist)[TRACK_TEXT]) {
   memcpy(title, sharedTrack.text[TITLE], TRACK_TEXT);
   memcpy(artist, sharedTrack.text[ARTIST], TRACK_TEXT);
   portEXIT_CRITICAL(&trackLock);
+}
+
+void app::preferWifi(bool wifi) {
+  esp_coex_preference_set(wifi ? ESP_COEX_PREFER_WIFI : ESP_COEX_PREFER_BALANCE);
+  if (!connected) a2dp.set_connectable(!wifi);
+}
+
+bool app::getProgress(uint32_t& positionMs, uint32_t& durationMs) {
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&trackLock);
+  const Progress copy = progress;
+  portEXIT_CRITICAL(&trackLock);
+  positionMs = copy.at(now);
+  durationMs = copy.durationMs;
+  return copy.known();
+}
+
+void app::showMessage(const char* text) {
+  char copy[TICKER_TEXT];
+  copyUtf8(copy, text, sizeof(copy));
+  portENTER_CRITICAL(&trackLock);
+  memcpy(sharedMessage, copy, sizeof(copy));
+  portEXIT_CRITICAL(&trackLock);
+  messageVersion++;
+}
+
+void app::media(Media key) {
+  if (!connected) return;
+  switch (key) {
+    case Media::Play: a2dp.play(); break;
+    case Media::Pause: a2dp.pause(); break;
+    case Media::Next: a2dp.next(); break;
+    case Media::Previous: a2dp.previous(); break;
+  }
 }
 
 namespace {
@@ -120,10 +171,19 @@ void onMetadata(uint8_t id, const uint8_t* value) {
     case ESP_AVRC_MD_ATTR_TITLE: field = TITLE; break;
     case ESP_AVRC_MD_ATTR_ARTIST: field = ARTIST; break;
     case ESP_AVRC_MD_ATTR_ALBUM: field = ALBUM; break;
+    case ESP_AVRC_MD_ATTR_PLAYING_TIME:
+      setProgress([](Progress& p, uint32_t, uint32_t ms) { p.durationMs = ms; },
+                  strtoul(reinterpret_cast<const char*>(value), nullptr, 10));
+      return;
     default: return;
   }
   char text[TRACK_TEXT];
   toDisplayText(reinterpret_cast<const char*>(value), text, sizeof(text));
+  // Only this task writes the track, so it may read it without the lock. The
+  // first title after connecting may already be half over.
+  if (field == TITLE && sharedTrack.text[TITLE][0] && strcmp(text, sharedTrack.text[TITLE]) != 0) {
+    setProgress([](Progress& p, uint32_t now, uint32_t) { p.newTrack(now); });
+  }
   setTrackField(field, text);
 }
 
@@ -133,6 +193,7 @@ void onConnection(esp_a2d_connection_state_t state, void*) {
   } else if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
     playing = false;
     connected = false;
+    setProgress([](Progress& p, uint32_t, uint32_t) { p = Progress(); });
     for (int f = 0; f < TRACK_FIELDS; f++) setTrackField(f, "");
   }
 }
@@ -144,6 +205,41 @@ void onVolume(int value) {
 
 void onAudioState(esp_a2d_audio_state_t state, void*) {
   playing = state == ESP_A2D_AUDIO_STATE_STARTED;
+  setProgress([](Progress& p, uint32_t now, uint32_t on) { p.run(on, now); }, playing);
+}
+
+void onPlayStatus(esp_avrc_playback_stat_t status) {
+  setProgress([](Progress& p, uint32_t now, uint32_t on) { p.run(on, now); },
+              status == ESP_AVRC_PLAYBACK_PLAYING);
+}
+
+void onPosition(uint32_t ms) {
+  setProgress([](Progress& p, uint32_t now, uint32_t position) { p.report(position, now); }, ms);
+}
+
+// ---- Alarm sound ------------------------------------------------------------
+
+// Bluetooth and the alarm never write at the same time: music silences the alarm.
+// The task only exists while the alarm rings, internal memory is scarce.
+std::atomic<bool> alarmSounding{false};
+
+void alarmTask(void*) {
+  constexpr int FRAMES = 256;
+  int16_t* chunk = static_cast<int16_t*>(allocLarge(FRAMES * 4));
+  uint32_t frame = 0;
+  while (chunk && app::alarmState == app::AlarmState::Ringing && !playing) {
+    renderChime(chunk, FRAMES, frame, i2s.audioInfo().sample_rate, settingsGet().alarmVolume / 100.0f);
+    frame += FRAMES;
+    if (i2s.write(reinterpret_cast<const uint8_t*>(chunk), FRAMES * 4) == 0) vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  free(chunk);
+  alarmSounding = false;
+  vTaskDelete(nullptr);
+}
+
+void soundAlarm() {
+  if (alarmSounding.exchange(true)) return;
+  if (xTaskCreatePinnedToCore(alarmTask, "alarm", 3584, nullptr, 2, nullptr, 1) != pdPASS) alarmSounding = false;
 }
 
 // ---- Screens ----------------------------------------------------------------
@@ -354,6 +450,16 @@ struct Ticker {
   void drawPass(int row, uint32_t elapsedMs) const {
     canvas.drawCells(row, cells, count, static_cast<int>(elapsedMs / TICKER_STEP_MS) - COLS);
   }
+  // Message: one fast pass between two moving lines
+  uint32_t messageMs() const { return (count + COLS) * MESSAGE_STEP_MS; }
+  void drawMessage(uint32_t elapsedMs) const {
+    const int step = elapsedMs / MESSAGE_STEP_MS;
+    canvas.drawCells(2, cells, count, step - COLS);
+    for (int c = 0; c < COLS; c++) {
+      canvas.cell[c] = (c + step) % 4 < 2 ? SEG_MID_LEFT | SEG_MID_RIGHT : 0;
+      canvas.cell[4 * COLS + c] = (c + step) % 4 < 2 ? 0 : SEG_MID_LEFT | SEG_MID_RIGHT;
+    }
+  }
   void drawIdle(int row, uint32_t elapsedMs) const {
     if (count <= COLS) {
       canvas.drawCells(row, cells, count, -((COLS - count) / 2));
@@ -361,7 +467,7 @@ struct Ticker {
       drawPass(row, elapsedMs % passMs());
     }
   }
-} ticker;
+} ticker, message;
 
 bool timeValid() { return time(nullptr) > 1700000000; }
 
@@ -438,7 +544,8 @@ void drawJoin(Join join) {
 
 // ---- Main loop --------------------------------------------------------------
 
-enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker, Volume, Saver };
+enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker, Volume, Saver,
+                   Message, Alarm, Update };
 
 void showBoot() {
   const uint32_t start = millis();
@@ -481,6 +588,12 @@ void uiTask(void*) {
   bool showVolume = false;
   uint32_t volumeMs = 0;
   uint8_t brightness = 0;
+  uint32_t messageSeen = 0;
+  bool showMessage = false;
+  uint32_t messageMs = 0;
+  AlarmTimer alarmTimer;
+  uint32_t alarmMs = 0;      // start of ringing or snoozing
+  uint32_t alarmLimit = 0;   // how long that lasts
   uint32_t busyUs = 0;
   uint32_t frames = 0;
   TickType_t wake = xTaskGetTickCount();
@@ -537,6 +650,45 @@ void uiTask(void*) {
     }
     if (now - volumeMs >= VOLUME_MS) showVolume = false;
 
+    if (messageSeen != messageVersion) {
+      messageSeen = messageVersion;
+      char text[TICKER_TEXT];
+      portENTER_CRITICAL(&trackLock);
+      memcpy(text, sharedMessage, sizeof(text));
+      portEXIT_CRITICAL(&trackLock);
+      message.set(text);
+      showMessage = message.count > 0;
+      messageMs = now;
+    }
+    if (now - messageMs >= message.messageMs()) showMessage = false;
+
+    tm clock = {};
+    if (timeValid()) {
+      const time_t seconds = time(nullptr);
+      localtime_r(&seconds, &clock);
+    }
+    using app::AlarmCommand;
+    using app::AlarmState;
+    AlarmState alarm = app::alarmState;
+    const AlarmCommand command = app::alarmCommand.exchange(AlarmCommand::None);
+    const bool due = timeValid() && alarmTimer.due((clock.tm_wday + 6) % 7, clock.tm_hour * 60 + clock.tm_min,
+                                                   settings.alarm, settings.alarmTime, settings.alarmDays);
+    const bool over = alarm != AlarmState::Off && now - alarmMs >= alarmLimit;
+    if (due || command == AlarmCommand::Test || (alarm == AlarmState::Snoozing && over)) {
+      alarm = AlarmState::Ringing;
+      alarmMs = now;
+      alarmLimit = isPlaying ? ALARM_MUSIC_MS : ALARM_MS;
+    } else if (alarm == AlarmState::Ringing && command == AlarmCommand::Snooze) {
+      alarm = AlarmState::Snoozing;
+      alarmMs = now;
+      alarmLimit = SNOOZE_MS;
+    } else if (over || command == AlarmCommand::Stop ||
+               (alarm == AlarmState::Ringing && isPlaying && !wasPlaying)) {
+      alarm = AlarmState::Off;
+    }
+    app::alarmState = alarm;
+    if (alarm == AlarmState::Ringing && !isPlaying) soundAlarm();
+
     if (wasConnected && !isConnected) {
       showLost = true;
       lostMs = now;
@@ -582,7 +734,7 @@ void uiTask(void*) {
     const uint32_t quiet = now - quietMs;
     const bool wasIdle = idle;
     idle = false;
-    if (!isPlaying && !showTicker) {
+    if (!isPlaying && !showTicker && !showMessage) {
       if (showAddress) {
         next = Scene::Address;
       } else if (join != Join::None) {
@@ -619,10 +771,17 @@ void uiTask(void*) {
       joinSeen = join;
       if (next == Scene::Join) scene = Scene::None;  // animate every new message
     }
+    if (showMessage) next = Scene::Message;
     if (showVolume) next = Scene::Volume;
+    if (alarm == AlarmState::Ringing) next = Scene::Alarm;
+    const int updatePercent = net::updatePercent;
+    if (updatePercent >= 0) next = Scene::Update;
 
-    const bool dark = settings.night == Night::Dark && idle && isNight(settings);
-    const uint8_t level = isNight(settings) ? min(settings.nightBrightness, settings.brightness) : settings.brightness;
+    const bool night = isNight(settings) && next != Scene::Alarm;
+    const bool dark = settings.night == Night::Dark && idle && night &&
+                      next != Scene::Volume && next != Scene::Update;
+    uint8_t level = night ? min(settings.nightBrightness, settings.brightness) : settings.brightness;
+    if (next == Scene::Update) level = min(level, UPDATE_BRIGHTNESS);
     if (level != brightness) {
       brightness = level;
       display.setBrightness(level);
@@ -631,7 +790,7 @@ void uiTask(void*) {
     const bool showsTrack = next == Scene::Track || next == Scene::Title;
     if (next != scene || (newTrack && showsTrack)) {
       // Coming back from the volume overlay needs no transition
-      sceneMs = scene == Scene::Volume ? now - FLAP_MS : now;
+      sceneMs = scene == Scene::Volume || scene == Scene::Message ? now - FLAP_MS : now;
       scene = next;
     }
 
@@ -646,6 +805,15 @@ void uiTask(void*) {
       case Scene::Join: drawJoin(join); break;
       case Scene::Address: drawAddress(); break;
       case Scene::Volume: drawVolume(canvas, (volume * 100 + 63) / 127); break;
+      case Scene::Message:
+        canvas.clear();
+        message.drawMessage(now - messageMs);
+        break;
+      case Scene::Alarm:
+        canvas.clear();
+        drawAlarm(canvas, now - alarmMs, clock.tm_hour, clock.tm_min);
+        break;
+      case Scene::Update: drawUpdate(canvas, updatePercent); break;
       case Scene::Saver: stage.draw(UI_FRAME_MS); break;
       case Scene::Ticker:
         canvas.clear();
@@ -654,13 +822,18 @@ void uiTask(void*) {
       default: drawScreen(SCREEN_WAITING); break;
     }
     const bool animated = scene == Scene::Visual || scene == Scene::Ticker ||
-                          scene == Scene::Volume || scene == Scene::Saver;
-    if (dark && scene != Scene::Volume) {
+                          scene == Scene::Volume || scene == Scene::Saver ||
+                          scene == Scene::Message || scene == Scene::Alarm || scene == Scene::Update;
+    if (dark) {
       canvas.clear();
     } else if (settings.flap && (scene == Scene::Title || scene == Scene::Track)) {
       splitFlap(canvas, now - sceneMs);
     } else if (!animated) {
       decrypt(canvas, now - sceneMs, DECRYPT_MS, sceneMs);
+    }
+    uint32_t position, duration;
+    if (!dark && showsTrack && app::getProgress(position, duration)) {
+      drawProgress(canvas, position, duration);
     }
 
     busyUs += micros() - startUs;
@@ -708,7 +881,9 @@ void setup() {
   a2dp.set_on_audio_state_changed(onAudioState);
   a2dp.set_avrc_metadata_callback(onMetadata);
   a2dp.set_avrc_metadata_attribute_mask(ESP_AVRC_MD_ATTR_TITLE | ESP_AVRC_MD_ATTR_ARTIST |
-                                        ESP_AVRC_MD_ATTR_ALBUM);
+                                        ESP_AVRC_MD_ATTR_ALBUM | ESP_AVRC_MD_ATTR_PLAYING_TIME);
+  a2dp.set_avrc_rn_playstatus_callback(onPlayStatus);
+  a2dp.set_avrc_rn_play_pos_callback(onPosition, 5);
   a2dp.set_on_volumechange(onVolume);
   a2dp.set_auto_reconnect(false);
   a2dp.start(BT_DEVICE_NAME);

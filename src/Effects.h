@@ -16,6 +16,11 @@ void splitFlap(Canvas& canvas, uint32_t elapsedMs);
 // Volume overlay with a bar, percent: 0..100
 void drawVolume(Canvas& canvas, int percent);
 
+// Times and bar in the two lowest rows; durationMs 0 = unknown
+void drawProgress(Canvas& canvas, uint32_t positionMs, uint32_t durationMs);
+
+void drawUpdate(Canvas& canvas, int percent);
+
 // Boot animation: a comet spirals inwards, bursts into a wave and reveals the
 // lettering from the middle. Few segments are lit at any time, which is easy on
 // weak power supplies.

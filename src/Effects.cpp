@@ -74,6 +74,44 @@ void drawVolume(Canvas& canvas, int percent) {
   for (int row = 2; row < 4; row++) canvas.drawLevel(row, (percent * 2 * COLS + 50) / 100);
 }
 
+namespace {
+
+void formatTime(char* out, size_t size, uint32_t ms) {
+  const unsigned s = ms / 1000;
+  if (s < 3600) {
+    snprintf(out, size, "%u:%02u", s / 60, s % 60);
+  } else {
+    snprintf(out, size, "%u:%02u:%02u", s / 3600, s / 60 % 60, s % 60);
+  }
+}
+
+}  // namespace
+
+void drawProgress(Canvas& canvas, uint32_t positionMs, uint32_t durationMs) {
+  char left[16], right[16] = "";
+  formatTime(left, sizeof(left), positionMs);
+  if (durationMs) formatTime(right, sizeof(right), durationMs);
+  canvas.drawText(3, left);
+  uint16_t cells[COLS];
+  const int count = layoutText(right, cells, COLS);
+  for (int i = 0; i < count; i++) canvas.cell[4 * COLS - count + i] = cells[i];
+  canvas.clearRow(4);
+  if (!durationMs) return;
+  const int halves = static_cast<uint64_t>(positionMs) * 2 * COLS / durationMs;
+  canvas.drawLevel(4, halves);
+  for (int c = (halves + 1) / 2; c < COLS; c++) canvas.cell[4 * COLS + c] = SEG_MID_LEFT | SEG_MID_RIGHT;
+}
+
+void drawUpdate(Canvas& canvas, int percent) {
+  char text[16];
+  canvas.clear();
+  canvas.drawCentered(0, "UPDATE");
+  snprintf(text, sizeof(text), percent < 100 ? "%d%%" : "RESTARTING", percent);
+  canvas.drawCentered(1, text);
+  canvas.drawLevel(2, percent * 2 * COLS / 100);
+  canvas.drawCentered(4, "KEEP POWER ON");
+}
+
 void drawBoot(Canvas& canvas, uint32_t elapsedMs) {
   constexpr uint32_t COMET_END = 1600;
   constexpr uint32_t WAVE_END = 2400;

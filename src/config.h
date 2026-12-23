@@ -59,6 +59,20 @@ constexpr uint32_t SAVER_MS = 60000;
 constexpr uint32_t SETUP_ALTERNATE_MS = 8000;  // alternates with the WiFi hint
 constexpr uint32_t ADDRESS_MS = 10000;         // show the address after connecting
 constexpr uint32_t TICKER_STEP_MS = 180;
+constexpr uint32_t MESSAGE_STEP_MS = 140;
+
+// ---- Alarm ------------------------------------------------------------------
+constexpr uint32_t ALARM_MS = 5 * 60000;    // stops by itself
+constexpr uint32_t ALARM_MUSIC_MS = 10000;  // only a hint while music plays
+constexpr uint32_t SNOOZE_MS = 9 * 60000;
+
+// ---- Update -----------------------------------------------------------------
+// A new firmware has to get its web page running within this time, otherwise
+// the previous one comes back. Time with music does not count.
+constexpr uint32_t UPDATE_TRIAL_MS = 10 * 60000;
+constexpr uint32_t UPDATE_CONFIRM_MS = 30000;  // must run at least this long
+constexpr uint32_t UPDATE_TIMEOUT_MS = 10000;  // without any data
+constexpr uint8_t UPDATE_BRIGHTNESS = 20;      // writing the flash stalls the display
 
 // ---- Spectrum ---------------------------------------------------------------
 // Automatic level control: the loudest recent band defines full scale.

@@ -125,5 +125,8 @@ class AsciiArt {
   uint32_t ms_ = 0;
 };
 
+// Shaking bell, takes turns with the big clock
+void drawAlarm(Canvas& canvas, uint32_t ms, int hour, int minute);
+
 // Hours and minutes across all five rows
 void drawBigClock(Canvas& canvas, int hour, int minute, bool colon);
