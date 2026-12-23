@@ -2,7 +2,20 @@
 
 ## 2009: the build
 
-The first controller was an ATmega1284P. Its firmware is not part of this repository.
+The first controller was a 40-pin AVR, an ATmega1284P, next to a Bluetooth module for the serial link.
+
+### The first firmware
+
+[`bascom-2009/`](bascom-2009/) holds the original source code, written in BASCOM-AVR Basic:
+
+| File | Compiled for | Content |
+|---|---|---|
+| [`14Segment_v1.bas`](bascom-2009/14Segment_v1.bas) (February 2009) | ATmega32, pin-compatible with the ATmega1284P | Welcome screen, spiral animation, scrolling text, and an unfinished command line for serial or Bluetooth |
+| [`14Segment_v2_I2C.bas`](bascom-2009/14Segment_v2_I2C.bas) (March 2009) | ATmega88 | Display controller only; receives text over I2C |
+
+Personal details were removed and the files converted to UTF-8. BASCOM itself expects Windows-1252.
+
+### Photos and video
 
 [Video of the display in action](video-2009.mp4) (no sound)
 

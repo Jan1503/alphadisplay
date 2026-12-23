@@ -137,7 +137,7 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 | `src/Settings.cpp`, `src/State.h` | Stored settings and state shared between tasks |
 | `src/main.cpp` | Bluetooth callbacks and the UI task |
 | `tools/` | Build steps: free fast memory (IRAM), version number |
-| `legacy/` | Original 2023 firmware and photos of the 2009 build |
+| `legacy/` | Firmware from 2009 and 2023, and photos of the 2009 build |
 
 ### Tests
 
@@ -153,7 +153,7 @@ g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp s
 
 ![The display in 2009](docs/demo-2009.gif)
 
-- **2009:** Display built by hand on perfboard, driven by an ATmega1284P
+- **2009:** Display built by hand on perfboard, driven by an ATmega1284P with firmware in BASCOM Basic
 - **2023:** First ESP32 firmware with Bluetooth audio
 - **2026:** Rewrite with a new display driver, new effects and a web UI
 
