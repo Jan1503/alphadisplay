@@ -489,7 +489,7 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461400.9627546296
+2461401.5518055554
   9
 $TDUCREATE
  40
@@ -497,7 +497,7 @@ $TDUCREATE
   9
 $TDUPDATE
  40
-2461400.9627546296
+2461401.5518055554
   9
 $TDUUPDATE
  40
@@ -929,11 +929,11 @@ $PSTYLEMODE
   9
 $FINGERPRINTGUID
   2
-{8780556A-7630-472D-8EAA-1DC4ADA9273D}
+{663246BD-8F91-4464-8D5C-6865637554B2}
   9
 $VERSIONGUID
   2
-{3E077EB8-CD28-48B6-A4C4-9D1C94240302}
+{6BA4360F-DE62-4980-B6FF-9C19FB4967E1}
   9
 $EXTNAMES
 290
@@ -1323,9 +1323,9 @@ ISM
   0
 CLASS
   1
-LAYOUT
+ACDBPLACEHOLDER
   2
-AcDbLayout
+AcDbPlaceHolder
   3
 ObjectDBX Classes
  90
@@ -1339,9 +1339,9 @@ ObjectDBX Classes
   0
 CLASS
   1
-ACDBPLACEHOLDER
+LAYOUT
   2
-AcDbPlaceHolder
+AcDbLayout
   3
 ObjectDBX Classes
  90
@@ -2043,17 +2043,17 @@ AcDbPolyline
  20
 0.0
  10
-259.8
+253.5
  20
 0.0
  10
-259.8
+253.5
  20
-182.4
+179.5
  10
 0.0
  20
-182.4
+179.5
   0
 CIRCLE
   5
@@ -2067,9 +2067,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-44.1
+42.53
  20
-175.6
+173.18
  30
 0.0
  40
@@ -2087,9 +2087,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-130.3
+127.26
  20
-176.3
+173.53
  30
 0.0
  40
@@ -2107,9 +2107,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-215.8
+211.13
  20
-176.5
+173.94
  30
 0.0
  40
@@ -2127,9 +2127,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-44.9
+42.6
  20
-4.9
+4.73
  30
 0.0
  40
@@ -2147,9 +2147,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-130.3
+126.9
  20
-5.3
+5.36
  30
 0.0
  40
@@ -2167,9 +2167,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-217.0
+211.84
  20
-4.8
+4.96
  30
 0.0
  40
@@ -2187,9 +2187,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-6.1
+4.59
  20
-136.2
+133.71
  30
 0.0
  40
@@ -2207,9 +2207,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-6.7
+5.25
  20
-45.1
+44.53
  30
 0.0
  40
@@ -2227,9 +2227,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-252.7
+247.56
  20
-135.8
+133.62
  30
 0.0
  40
@@ -2247,9 +2247,9 @@ AcDbEntity
 100
 AcDbCircle
  10
-253.8
+248.32
  20
-45.7
+45.11
  30
 0.0
  40
@@ -4037,7 +4037,7 @@ DictionaryVariables
 280
 0
   1
-1.4.5 @ 2026-12-25T22:06:22.584422+00:00
+1.4.5 @ 2026-12-26T12:14:36.186664+00:00
   0
 DICTIONARYVAR
   5
@@ -4049,7 +4049,7 @@ DictionaryVariables
 280
 0
   1
-1.4.5 @ 2026-12-25T22:06:22.586419+00:00
+1.4.5 @ 2026-12-26T12:14:36.187663+00:00
   0
 ENDSEC
   0

@@ -73,22 +73,22 @@ stronger one you can raise it in the web UI.
 ![New front panel with the speaker grille](case/alphadisplay-front.png)
 
 The front is a sheet of red transparent acrylic, PLEXIGLAS GS 3C01, 3 mm. It is
-259.8 × 182.4 mm and screwed onto the wooden frame with ten 3 mm countersunk screws. The
+253.5 × 179.5 mm and screwed onto the wooden frame with ten 3 mm countersunk screws. The
 LEDs shine through the sheet; it has no window. A grille of 39 holes, 3 mm across with
 1.5 mm of material in between, covers the 45 × 25 mm opening of the speaker at the bottom left.
 
 The screw holes were drilled by hand in 2009, so their positions were measured one by one
-from a scan of the old panel. [`case/front_panel.py`](case/front_panel.py) writes all files:
+with calipers from the edges of the old panel. [`case/front_panel.py`](case/front_panel.py) writes all files:
 
 | File | Use |
 |---|---|
 | [`alphadisplay-front.dxf`](case/alphadisplay-front.dxf) | For a cutting service, in mm with real circles |
 | [`alphadisplay-front.svg`](case/alphadisplay-front.svg) | For LightBurn: holes in red, outline in blue (cut it last) |
-| [`alphadisplay-front-paper.pdf`](case/alphadisplay-front-paper.pdf) | 1:1 template on A4 landscape, with the old holes in grey |
+| [`alphadisplay-front-paper.pdf`](case/alphadisplay-front-paper.pdf) | 1:1 template on A4 landscape, to check the holes on the old panel |
 | [`grille-test.svg`](case/grille-test.svg) | 60 × 40 mm test piece with only the grille |
 
 1. Print the PDF at 100 % (actual size), check the 100 mm bar, and lay it on the old
-   panel: the black holes have to sit on the old ones.
+   panel, front up: the screw holes have to sit on the old ones.
 2. Cut the panel. All sizes are nominal; with your own laser, set the kerf offset in
    LightBurn. A blue diode laser cuts red acrylic but not clear or blue acrylic.
 3. Countersink the ten screw holes from the front by hand, unless the cutting service
