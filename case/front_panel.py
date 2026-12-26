@@ -40,10 +40,10 @@ def _bottom(d):
 
 
 SCREWS = [
-    (42.53, 6.32), (127.26, 5.97), (_right(42.37), 5.56),                          # top  O1-O3
-    (42.60, _bottom(4.73)), (126.90, _bottom(5.36)), (_right(41.66), _bottom(4.96)),  # bottom U1-U3
-    (4.59, 45.79), (5.25, _bottom(44.53)),                                         # left  L1, L2
-    (_right(5.94), 45.88), (_right(5.18), _bottom(45.11)),                         # right R1, R2
+    (42.39, 6.37), (127.11, 5.88), (_right(42.34), 5.56),                          # top  O1-O3
+    (42.70, _bottom(4.80)), (126.85, _bottom(5.51)), (_right(41.66), _bottom(5.12)),  # bottom U1-U3
+    (4.98, 45.47), (5.60, _bottom(44.31)),                                         # left  L1, L2
+    (_right(6.25), 45.83), (_right(5.10), _bottom(45.00)),                         # right R1, R2
 ]
 SCREW_NAMES = ["O1", "O2", "O3", "U1", "U2", "U3", "L1", "L2", "R1", "R2"]
 SCREW_D = 3.5         # through hole for 3 mm countersunk screws
