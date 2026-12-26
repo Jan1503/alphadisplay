@@ -51,7 +51,7 @@ COUNTERSINK_D = 6.5   # countersink at the front, made by hand (preview and temp
 
 # --- Speaker grille ----------------------------------------------------------------------------
 SPEAKER_X = 63.0              # speaker centre, measured: 63 mm from the left edge
-SPEAKER_Y = PANEL_H - 25.0    # and 25 mm from the bottom edge
+SPEAKER_Y = PANEL_H - 26.0    # and 26 mm from the bottom edge
 SPEAKER_W = 45.0              # oval opening the grille covers
 SPEAKER_H = 25.0
 
