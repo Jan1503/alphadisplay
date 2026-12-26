@@ -52,7 +52,8 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 
 <section><h2>Brightness</h2>
 <input id="brightness" type="range" min="5" max="255" aria-label="Brightness">
-<p class="hint">If the display flickers, the power supply is too weak. Turn it down again.</p></section>
+<p class="hint gap">If the display flickers, the power supply is too weak. Turn it down again.</p>
+<label class="field"><span>Blue LED on the board</span><input id="led" type="range" min="0" max="100"></label></section>
 
 <section><h2>Visuals during playback</h2>
 <label class="row">Bars<input type="checkbox" data-v="0"></label>
@@ -74,6 +75,14 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 <form id="tf"><label class="field"><span>Ticker text</span><input type="text" id="ticker" maxlength="100" autocomplete="off"></label>
 <div class="btns"><button class="main">Save</button><button type="button" id="show">Show now</button></div></form>
 <p class="hint">Shown below the clock. “Show now” runs it across the display once, even during playback.</p></section>
+
+<section><h2>Weather</h2>
+<p class="hint gap" id="wnow"></p>
+<label class="row">Show weather<input type="checkbox" id="weather"></label>
+<form id="pf"><label class="field"><span>Place</span><input type="text" id="place" maxlength="60" required autocomplete="off"></label>
+<div class="btns"><button class="main">Search</button><button type="button" id="wshow">Show now</button></div></form>
+<div class="btns" id="places"></div>
+<p class="hint">Takes turns with the clock and the screensavers when no music plays. Data by open-meteo.com.</p></section>
 
 <section><h2>Message</h2>
 <form id="mf"><label class="field"><span>Text</span><input type="text" id="mt" maxlength="100" required autocomplete="off"></label>
@@ -97,7 +106,7 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 <label class="row">Big clock<input type="checkbox" data-s="5"></label>
 <label class="row">ASCII art<input type="checkbox" data-s="6"></label>
 <div class="btns"><button id="saver">Next screensaver</button></div>
-<p class="hint">Without music, the clock and the screensavers take turns.</p></section>
+<p class="hint">Without music, the clock, the weather and the screensavers take turns.</p></section>
 
 <section><h2>Night</h2>
 <label class="row">At night<select id="night"><option value="0">No change</option><option value="1">Dimmed</option><option value="2">Off without music</option></select></label>
@@ -149,6 +158,7 @@ function fill(s){
  put($('brightness'),s.brightness);boxes.forEach(b=>b.checked=s.visuals>>b.dataset.v&1);
  if(![...$('change').options].some(o=>o.value==s.change))$('change').add(new Option(s.change+' seconds',s.change));
  put($('change'),s.change);$('title').checked=s.title;$('clock').checked=s.clock;$('flap').checked=s.flap;$('volume').checked=s.volume;
+ put($('led'),s.led);$('weather').checked=s.weather;$('wnow').textContent=s.place?s.place+(s.sky?': '+s.temperature.toFixed(1)+' °C, '+s.sky.toLowerCase():s.weather?': not loaded yet':''):'Search for your place first.';
  savers.forEach(b=>b.checked=s.savers>>b.dataset.s&1);
  put($('night'),s.night);put($('nightBrightness'),s.nightBrightness);['nightFrom','nightTo','alarmTime'].forEach(i=>put($(i),clock(s[i])));
  const we=['','','The saved network was not found. Check the name; 5 GHz networks do not work.','Connecting failed. Please check the password.','Connecting to the router failed.'][s.wifiError]||'';
@@ -158,9 +168,9 @@ async function load(){if(document.hidden||busy)return;try{fill(await(await fetch
 $('brightness').onchange=e=>set({brightness:e.target.value});
 boxes.forEach(b=>b.onchange=()=>{const m=boxes.reduce((a,x)=>a|(x.checked<<x.dataset.v),0);if(!m){b.checked=true;return say('At least one visual has to stay on')}set({visuals:m})});
 $('change').onchange=e=>set({change:e.target.value});
-['title','clock','flap','volume','alarm'].forEach(i=>$(i).onchange=e=>set({[i]:+e.target.checked}));
+['title','clock','flap','volume','alarm','weather'].forEach(i=>$(i).onchange=e=>set({[i]:+e.target.checked}));
 savers.forEach(b=>b.onchange=()=>set({savers:savers.reduce((a,x)=>a|(x.checked<<x.dataset.s),0)}));
-['night','nightBrightness','alarmVolume'].forEach(i=>$(i).onchange=e=>set({[i]:e.target.value}));
+['night','nightBrightness','alarmVolume','led'].forEach(i=>$(i).onchange=e=>set({[i]:e.target.value}));
 ['nightFrom','nightTo','alarmTime'].forEach(i=>$(i).onchange=e=>{if(e.target.value)set({[i]:mins(e.target.value)})});
 days.forEach(b=>b.onchange=()=>set({alarmDays:days.reduce((a,x,i)=>a|(x.checked<<i),0)}));
 const wait=ms=>new Promise(f=>setTimeout(f,ms));
@@ -170,6 +180,13 @@ document.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>act(b.dataset.do
 $('cover').onload=()=>$('cover').hidden=!shown;$('cover').onerror=()=>{$('cover').hidden=true;shown=-1};
 $('pp').onclick=()=>{const d=playing?'pause':'play';want=playing=!playing;until=Date.now()+5000;buttons();if(name)$('now').textContent=name+(playing?'':' (paused)');act(d)};
 setInterval(()=>{if(playing&&(!dur||pos<dur)){pos++;track()}},1000);
+$('pf').onsubmit=async e=>{e.preventDefault();const box=$('places');
+ try{const r=(await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language='+navigator.language.slice(0,2)+'&name='+encodeURIComponent($('place').value.trim()))).json()).results||[];
+  box.replaceChildren(...r.map(p=>{const b=document.createElement('button');b.textContent=[p.name,p.admin1,p.country].filter(x=>x).join(', ');
+   b.onclick=async()=>{box.replaceChildren();$('place').value='';await set({place:p.name,lat:p.latitude,lon:p.longitude});await wait(3000);load()};return b}));
+  if(!r.length)say('No place found')
+ }catch(x){say('The search needs an internet connection')}};
+$('wshow').onclick=()=>{if(playing)return say('Stop the music first');if(!$('weather').checked)return say('The weather is turned off');if(!$('wnow').textContent.includes('°'))return say('There is no weather yet');post('/api/action',{do:'weather'}).catch(e=>say('Error: '+e.message))};
 $('mf').onsubmit=async e=>{e.preventDefault();try{await post('/api/message',{text:$('mt').value});$('mt').value='';say('Sent')}catch(x){say(x.message)}};
 $('uf').onsubmit=e=>{e.preventDefault();const f=$('file').files[0],x=new XMLHttpRequest;if(!f)return;
  const done=t=>{busy=false;$('up').hidden=true;$('ub').disabled=false;say(t)};

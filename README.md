@@ -19,6 +19,7 @@ nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
   a stereo level meter, a waterfall and fireworks on the beat
 - **Seven screensavers** without music: Matrix rain, starfield, snake, fire, Game of Life,
   a big clock and animated ASCII art
+- **Weather** with animated pictures, wind, humidity, the next 16 hours and three days
 - **Volume display** when the phone changes the volume
 - **Night mode** that dims the display or turns it off
 - **Track info** with title, artist and album; long texts scroll, umlauts and accents are converted
@@ -29,7 +30,7 @@ nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 - **Updates over WiFi** that fall back to the previous version if the new one fails
 - **Text effects**: a boot animation, a "decrypt" transition between screens and titles that flip in
   like on a departure board
-- **Web UI** for brightness, visuals, clock and a custom ticker text
+- **Web UI** for brightness (also of the LED on the TinyPICO), visuals, clock and a custom ticker text
 - **Flicker-free**: 125 Hz refresh from a timer interrupt and hardware SPI
 
 ![Screensavers and visuals, rendered from the firmware code](docs/effects.gif)
@@ -126,6 +127,13 @@ pio device monitor
 - The clock gets its time from the internet and is set to Central European time. Change
   `TIME_ZONE` in [`src/config.h`](src/config.h) for other zones.
 
+## Weather
+
+Search for your place under **Weather** in the web UI and choose it from the list. Without music, the
+weather then takes turns with the clock and the screensavers. It comes from
+[open-meteo.com](https://open-meteo.com) (no key needed), which gets the position of the place, rounded
+to about 1 km, every 15 minutes, but not while music plays.
+
 ## Updating over WiFi
 
 Open the web UI, choose `firmware.bin` under **Firmware** and press **Update**. The file is
@@ -160,6 +168,9 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 | `src/Effects.*` | Boot animation, transitions, volume display, waveform |
 | `src/Visuals.*` | Beat detection, rings, level meter, waterfall, fireworks |
 | `src/Savers.*` | Screensavers |
+| `src/Weather.*` | Reads the forecast and draws its pages |
+| `src/WeatherClient.*` | Loads the forecast |
+| `src/BoardLed.h` | RGB LED on the TinyPICO |
 | `src/Alarm.*` | Alarm time and chime |
 | `src/CoverArt.*` | Requests and collects the album cover |
 | `src/Progress.h` | Track position between the reports of the phone |
@@ -172,11 +183,11 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 
 ### Tests
 
-`Canvas`, `Spectrum`, `Effects`, `Visuals`, `Savers` and `Alarm` do not depend on the hardware and are tested on a PC.
+`Canvas`, `Spectrum`, `Effects`, `Visuals`, `Savers`, `Weather` and `Alarm` do not depend on the hardware and are tested on a PC.
 Run `pio run` once to fetch the libraries, then:
 
 ```
-g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp src/CoverArt.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
+g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp src/CoverArt.cpp src/Weather.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
 ./logic_test
 ```
 

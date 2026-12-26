@@ -28,6 +28,7 @@ void clampValues(Settings& s) {
   if (s.night > Night::Dark) s.night = Night::Off;
   s.alarmTime %= DAY_MINUTES;
   s.alarmDays &= 0x7F;
+  if (s.led > 100) s.led = 100;
   s.alarmVolume = constrain(s.alarmVolume, 1, 100);
   s.nightFrom %= DAY_MINUTES;
   s.nightTo %= DAY_MINUTES;
@@ -58,6 +59,12 @@ void settingsBegin() {
   current.alarmVolume = prefs.getUChar("avol", 40);
   current.ticker[0] = 0;
   if (prefs.isKey("ticker")) prefs.getString("ticker", current.ticker, sizeof(current.ticker));
+  current.led = prefs.getUChar("led", LED_BRIGHTNESS);
+  current.showWeather = prefs.getBool("weather", true);
+  current.place[0] = 0;
+  if (prefs.isKey("place")) prefs.getString("place", current.place, sizeof(current.place));
+  current.latitude = prefs.getFloat("lat", 0.0f);
+  current.longitude = prefs.getFloat("lon", 0.0f);
   prefs.end();
   clampValues(current);
   saved = current;
@@ -105,6 +112,11 @@ void settingsLoop() {
   if (current.alarmDays != saved.alarmDays) prefs.putUChar("adays", current.alarmDays);
   if (current.alarmVolume != saved.alarmVolume) prefs.putUChar("avol", current.alarmVolume);
   if (strcmp(current.ticker, saved.ticker) != 0) prefs.putString("ticker", current.ticker);
+  if (current.led != saved.led) prefs.putUChar("led", current.led);
+  if (current.showWeather != saved.showWeather) prefs.putBool("weather", current.showWeather);
+  if (strcmp(current.place, saved.place) != 0) prefs.putString("place", current.place);
+  if (current.latitude != saved.latitude) prefs.putFloat("lat", current.latitude);
+  if (current.longitude != saved.longitude) prefs.putFloat("lon", current.longitude);
   prefs.end();
   saved = current;
 }

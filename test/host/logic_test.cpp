@@ -18,6 +18,7 @@
 #include "../../src/Spectrum.h"
 #include "../../src/State.h"
 #include "../../src/Visuals.h"
+#include "../../src/Weather.h"
 
 static int failures = 0;
 #define CHECK(cond) \
@@ -640,6 +641,63 @@ static void testCover() {
   CHECK(c.id() == 0 && c.next(500000, h) == Action::None);
 }
 
+static void testWeather() {
+  char path[448];
+  weatherPath(path, sizeof(path), -33.8688f, 151.2093f);
+  CHECK(strstr(path, "latitude=-33.87&longitude=151.21&"));
+  CHECK(strlen(path) < sizeof(path) - 1);
+
+  static const char ANSWER[] =
+      "HTTP/1.1 200 OK\r\n\r\n{\"timezone\":\"Europe/Berlin\",\"current_units\":{\"temperature_2m\":\"\u00b0C\"},"
+      "\"current\":{\"time\":\"2026-12-26T18:45\",\"temperature_2m\":-9.6,\"relative_humidity_2m\":86,"
+      "\"weather_code\":3,\"wind_speed_10m\":10.5,\"is_day\":0},"
+      "\"hourly_units\":{\"temperature_2m\":\"\u00b0C\"},"
+      "\"hourly\":{\"time\":[\"2026-12-26T18:00\",\"2026-12-26T19:00\"],"
+      "\"temperature_2m\":[-9.6,9.1,8.9,8.8,8.5,8.0,7.7,7.6,7.6,7.4,7.6,8.1,8.7,8.5,7.7,7.0],"
+      "\"precipitation_probability\":[0,0,0,0,0,0,0,0,0,0,3,null,3,18,23,24]},"
+      "\"daily_units\":{\"time\":\"iso8601\"},\"daily\":{\"time\":[\"2026-12-26\",\"2026-12-27\",\"2024-02-29\"],"
+      "\"temperature_2m_max\":[10.5,8.7,9.2],\"temperature_2m_min\":[-6.4,4.1,4.0],"
+      "\"precipitation_probability_max\":[0,23,98]}}";
+  Weather w = {};
+  CHECK(parseWeather(ANSWER, w));
+  CHECK(fabsf(w.temperature + 9.6f) < 0.01f && w.humidity == 86 && w.wind == 11 && w.code == 3 && !w.day);
+  CHECK(w.firstHour == 18 && w.hourTemperature[0] == -10 && w.hourTemperature[15] == 7);
+  CHECK(w.hourRain[11] == 0 && w.hourRain[15] == 24);
+  CHECK(w.days[0].low == -6 && w.days[0].high == 11 && w.days[2].rain == 98);
+  CHECK(w.days[0].weekday == 6 && w.days[1].weekday == 0 && w.days[2].weekday == 4);
+  CHECK(weatherPages(w) == 5);
+
+  // Truncated or foreign answers change nothing
+  char part[sizeof(ANSWER)];
+  for (size_t n = 0; n < sizeof(ANSWER) - 3; n++) {
+    memcpy(part, ANSWER, n);
+    part[n] = 0;
+    Weather untouched = {};
+    untouched.humidity = 77;
+    CHECK(!parseWeather(part, untouched) && untouched.humidity == 77);
+  }
+
+  CHECK(strcmp(describeWeather(0), "CLEAR") == 0 && strcmp(describeWeather(95), "STORM") == 0);
+  // Every page of every sky, also with extreme values
+  for (int code = 0; code < 100; code++) {
+    CHECK(strlen(describeWeather(code)) <= 8);
+    for (int extreme = 0; extreme < 3; extreme++) {
+      w.code = code;
+      w.day = code % 2;
+      w.temperature = extreme == 0 ? 7.0f : extreme == 1 ? -41.3f : 120.0f;
+      for (int& t : w.hourTemperature) t = extreme == 1 ? -41 : t;
+      for (int& r : w.hourRain) r = extreme == 2 ? 100 : r;
+      for (uint32_t ms = 0; ms < 5 * WEATHER_PAGE_MS; ms += 170) {
+        Canvas canvas;
+        drawWeather(canvas, w, "Garmisch-Partenkirchen \xC3\x96", ms);
+        int lit = 0;
+        for (uint16_t cell : canvas.cell) lit += cell != 0;
+        CHECK(lit > 5);
+      }
+    }
+  }
+}
+
 int main() {
   testText();
   testCopy();
@@ -659,6 +717,7 @@ int main() {
   testAlarm();
   testMark();
   testCover();
+  testWeather();
   printf(failures ? "%d failures\n" : "All tests passed\n", failures);
   return failures != 0;
 }

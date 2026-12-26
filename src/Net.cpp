@@ -12,6 +12,7 @@
 #include "Canvas.h"
 #include "FirmwareMark.h"
 #include "State.h"
+#include "WeatherClient.h"
 #include "WebPage.h"
 #include "config.h"
 
@@ -355,7 +356,7 @@ void sendState() {
   char title[app::TRACK_TEXT], artist[app::TRACK_TEXT];
   app::getTrack(title, artist);
   String json;
-  json.reserve(1500);
+  json.reserve(1700);
   json += "{\"brightness\":";
   json += s.brightness;
   json += ",\"visuals\":";
@@ -398,6 +399,19 @@ void sendState() {
     json += position / 1000;
     json += ",\"duration\":";
     json += duration / 1000;
+  }
+  json += ",\"led\":";
+  json += s.led;
+  json += ",\"weather\":";
+  json += s.showWeather ? "true" : "false";
+  json += ",\"place\":";
+  appendJson(json, s.place);
+  Weather weather;
+  if (s.place[0] && weatherGet(weather)) {
+    json += ",\"temperature\":";
+    json += String(weather.temperature, 1);
+    json += ",\"sky\":";
+    appendJson(json, describeWeather(weather.code));
   }
   json += ",\"alarm\":";
   json += s.alarm ? "true" : "false";
@@ -459,6 +473,13 @@ void handleSet() {
   if (server.hasArg("alarmVolume")) s.alarmVolume = constrain(server.arg("alarmVolume").toInt(), 1, 100);
   if (server.hasArg("nightTo")) s.nightTo = constrain(server.arg("nightTo").toInt(), 0, 1439);
   if (server.hasArg("ticker")) copyUtf8(s.ticker, server.arg("ticker").c_str(), sizeof(s.ticker));
+  if (server.hasArg("led")) s.led = constrain(server.arg("led").toInt(), 0, 100);
+  if (server.hasArg("weather")) s.showWeather = server.arg("weather") == "1";
+  if (server.hasArg("place") && server.hasArg("lat") && server.hasArg("lon")) {
+    copyUtf8(s.place, server.arg("place").c_str(), sizeof(s.place));
+    s.latitude = constrain(server.arg("lat").toFloat(), -90.0f, 90.0f);
+    s.longitude = constrain(server.arg("lon").toFloat(), -180.0f, 180.0f);
+  }
   settingsSet(s);
   sendState();
 }
@@ -468,6 +489,7 @@ void handleAction() {
   const String action = server.arg("do");
   if (action == "next") app::nextVisual = true;
   if (action == "saver") app::nextSaver = true;
+  if (action == "weather") app::weatherRequest = true;
   if (action == "ticker") app::tickerRequest = true;
   if (action == "alarmtest") app::alarmCommand = app::AlarmCommand::Test;
   if (action == "alarmstop") app::alarmCommand = app::AlarmCommand::Stop;

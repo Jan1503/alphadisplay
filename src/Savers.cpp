@@ -489,19 +489,21 @@ void AsciiArt::drawPicture(Canvas& canvas, int picture, uint32_t ms) {
 
 // ---- Big clock --------------------------------------------------------------
 
-void drawBigClock(Canvas& canvas, int hour, int minute, bool colon) {
+void drawBigDigit(Canvas& canvas, int left, int digit) {
   static constexpr uint8_t DIGITS[10][ROWS] = {
       {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
       {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
-  static constexpr int LEFT[4] = {0, 4, 9, 13};
-  const int values[4] = {hour / 10 % 10, hour % 10, minute / 10 % 10, minute % 10};
-  for (int d = 0; d < 4; d++) {
-    for (int r = 0; r < ROWS; r++) {
-      for (int c = 0; c < 3; c++) {
-        if (DIGITS[values[d]][r] >> (2 - c) & 1) canvas.cell[r * COLS + LEFT[d] + c] = SEG_ALL;
-      }
+  for (int r = 0; r < ROWS; r++) {
+    for (int c = 0; c < 3; c++) {
+      if (DIGITS[digit][r] >> (2 - c) & 1) canvas.cell[r * COLS + left + c] = SEG_ALL;
     }
   }
+}
+
+void drawBigClock(Canvas& canvas, int hour, int minute, bool colon) {
+  static constexpr int LEFT[4] = {0, 4, 9, 13};
+  const int values[4] = {hour / 10 % 10, hour % 10, minute / 10 % 10, minute % 10};
+  for (int d = 0; d < 4; d++) drawBigDigit(canvas, LEFT[d], values[d]);
   if (!colon) return;
   for (int r : {1, 3}) {  // a diamond on the border of the two middle digits
     canvas.cell[r * COLS + 7] = SEG_MID_RIGHT | SEG_RIGHT_UP | SEG_RIGHT_LOW;

@@ -11,6 +11,12 @@ constexpr int PIN_I2S_AMP_DATA = 15;
 constexpr int PIN_I2S_AMP_BCK = 5;
 constexpr int PIN_I2S_AMP_WS = 4;
 
+// RGB LED on the board
+constexpr int PIN_LED_DATA = 2;
+constexpr int PIN_LED_CLK = 12;
+constexpr int PIN_LED_POWER = 13;  // active low
+constexpr uint8_t LED_BRIGHTNESS = 50;  // default, percent
+
 // ---- Bluetooth --------------------------------------------------------------
 constexpr char BT_DEVICE_NAME[] = "Alphadisplay";
 
@@ -54,7 +60,7 @@ constexpr uint16_t VISUAL_CHANGE_S = 60;       // default time between visuals
 
 // ---- Idle -------------------------------------------------------------------
 constexpr uint32_t IDLE_AFTER_MS = 20000;      // then clock instead of hint or title
-constexpr uint32_t CLOCK_MS = 30000;           // clock and screensavers take turns
+constexpr uint32_t CLOCK_MS = 30000;           // clock, weather and screensavers take turns
 constexpr uint32_t SAVER_MS = 60000;
 constexpr uint32_t SETUP_ALTERNATE_MS = 8000;  // alternates with the WiFi hint
 constexpr uint32_t ADDRESS_MS = 10000;         // show the address after connecting

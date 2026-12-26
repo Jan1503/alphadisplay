@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 constexpr size_t TICKER_TEXT = 128;
+constexpr size_t PLACE_TEXT = 48;
 constexpr int VISUAL_COUNT = 8;  // same order as enum Visual in main.cpp
 constexpr int SAVER_COUNT = 7;   // same order as enum Saver in main.cpp
 
@@ -28,6 +29,10 @@ struct Settings {
   uint8_t alarmDays;    // bit mask, bit 0 = Monday
   uint8_t alarmVolume;  // percent
   char ticker[TICKER_TEXT];  // UTF-8
+  uint8_t led;               // LED on the board, percent
+  bool showWeather;
+  char place[PLACE_TEXT];  // UTF-8, empty = no weather
+  float latitude, longitude;
 };
 
 // Is a time of day inside a period that may span midnight?
@@ -53,6 +58,7 @@ extern std::atomic<bool> connected;  // Bluetooth connected
 extern std::atomic<bool> playing;
 extern std::atomic<bool> nextVisual;     // request: next visual
 extern std::atomic<bool> nextSaver;      // request: start the next screensaver
+extern std::atomic<bool> weatherRequest;  // request: show the weather now
 extern std::atomic<bool> tickerRequest;  // request: show the ticker now
 
 extern std::atomic<AlarmCommand> alarmCommand;

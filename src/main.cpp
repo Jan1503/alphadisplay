@@ -14,6 +14,7 @@
 
 #include "Alarm.h"
 #include "AlphaDisplay.h"
+#include "BoardLed.h"
 #include "Canvas.h"
 #include "CoverArt.h"
 #include "Effects.h"
@@ -24,6 +25,7 @@
 #include "Spectrum.h"
 #include "State.h"
 #include "Visuals.h"
+#include "WeatherClient.h"
 #include "config.h"
 
 namespace app {
@@ -31,6 +33,7 @@ std::atomic<bool> connected{false};
 std::atomic<bool> playing{false};
 std::atomic<bool> nextVisual{false};
 std::atomic<bool> nextSaver{false};
+std::atomic<bool> weatherRequest{false};
 std::atomic<bool> tickerRequest{false};
 std::atomic<AlarmCommand> alarmCommand{AlarmCommand::None};
 std::atomic<AlarmState> alarmState{AlarmState::Off};
@@ -609,7 +612,10 @@ void drawJoin(Join join) {
 // ---- Main loop --------------------------------------------------------------
 
 enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker, Volume, Saver,
-                   Message, Alarm, Update };
+                   Message, Alarm, Update, Weather };
+
+// These take turns without music.
+enum class Slot { Clock, Weather, Saver, Count };
 
 void showBoot() {
   const uint32_t start = millis();
@@ -644,8 +650,9 @@ void uiTask(void*) {
   uint32_t settingsSeen = 0;
   SaverStage& stage = *new SaverStage;  // large, so it ends up in PSRAM
   bool idle = false;
-  bool saverOn = false;
-  uint32_t slotMs = 0;  // clock and savers take turns
+  Slot slot = Slot::Clock;
+  uint32_t slotMs = 0;
+  Weather weather = {};
   uint32_t connectedMs = 0;
   uint32_t volumeSeen = volumeVersion;
   int lastVolume = -1;  // not known yet
@@ -782,7 +789,9 @@ void uiTask(void*) {
     }
 
     const bool saverRequest = app::nextSaver.exchange(false) && !isPlaying && settings.savers;
-    if (saverRequest) quietMs = now - IDLE_AFTER_MS;
+    const bool haveWeather = settings.showWeather && settings.place[0] && weatherGet(weather);
+    const bool weatherRequest = app::weatherRequest.exchange(false) && !isPlaying && haveWeather;
+    if (saverRequest || weatherRequest) quietMs = now - IDLE_AFTER_MS;
 
     const Join join = net::join;
     Scene next;
@@ -808,25 +817,34 @@ void uiTask(void*) {
         const bool clockOn = settings.showClock && timeValid();
         uint8_t savers = settings.savers;
         if (!timeValid()) savers &= ~(1u << static_cast<int>(Saver::Clock));
+        constexpr int SLOTS = static_cast<int>(Slot::Count);
+        const bool available[SLOTS] = {clockOn, haveWeather, savers != 0};
+        const uint32_t duration[SLOTS] = {CLOCK_MS, weatherPages(weather) * WEATHER_PAGE_MS, SAVER_MS};
         if (!wasIdle) {
-          saverOn = false;
+          slot = Slot::Clock;
           slotMs = now;
         }
-        if (!savers) {
-          saverOn = false;
-        } else if (saverRequest || (saverOn ? now - slotMs >= SAVER_MS || !(savers >> static_cast<int>(stage.saver) & 1)
-                                            : !clockOn || now - slotMs >= CLOCK_MS)) {
-          saverOn = saverRequest || !saverOn || !clockOn;
-          if (saverOn) stage.next(savers);
-          slotMs = now;
+        int current = static_cast<int>(slot);
+        const bool saverGone = slot == Slot::Saver && !(savers >> static_cast<int>(stage.saver) & 1);
+        bool begin = saverRequest || weatherRequest;
+        if (begin) {
+          current = static_cast<int>(saverRequest ? Slot::Saver : Slot::Weather);
+        } else if (!available[current] || saverGone || now - slotMs >= duration[current]) {
+          for (int i = 0; i < SLOTS && !begin; i++) {  // the last try is the same slot again
+            current = (current + 1) % SLOTS;
+            begin = available[current];
+          }
         }
-        if (saverOn) {
-          next = Scene::Saver;
-        } else if (clockOn) {
-          next = Scene::Clock;
+        if (begin) {
+          slot = static_cast<Slot>(current);
+          slotMs = now;
+          if (slot == Slot::Saver) stage.next(savers);
+        }
+        if (available[current]) {
+          next = slot == Slot::Saver ? Scene::Saver : slot == Slot::Weather ? Scene::Weather : Scene::Clock;
         }
         // Without WiFi, the setup hint takes turns with everything else
-        if (!saverRequest && net::mode == NetMode::Setup && quiet / SETUP_ALTERNATE_MS % 4 == 1) {
+        if (!saverRequest && !weatherRequest && net::mode == NetMode::Setup && quiet / SETUP_ALTERNATE_MS % 4 == 1) {
           next = Scene::Setup;
         }
       }
@@ -878,6 +896,7 @@ void uiTask(void*) {
         drawAlarm(canvas, now - alarmMs, clock.tm_hour, clock.tm_min);
         break;
       case Scene::Update: drawUpdate(canvas, updatePercent); break;
+      case Scene::Weather: drawWeather(canvas, weather, settings.place, now - slotMs); break;
       case Scene::Saver: stage.draw(UI_FRAME_MS); break;
       case Scene::Ticker:
         canvas.clear();
@@ -887,7 +906,8 @@ void uiTask(void*) {
     }
     const bool animated = scene == Scene::Visual || scene == Scene::Ticker ||
                           scene == Scene::Volume || scene == Scene::Saver ||
-                          scene == Scene::Message || scene == Scene::Alarm || scene == Scene::Update;
+                          scene == Scene::Message || scene == Scene::Alarm || scene == Scene::Update ||
+                          scene == Scene::Weather;  // has its own transitions
     if (dark) {
       canvas.clear();
     } else if (settings.flap && (scene == Scene::Title || scene == Scene::Track)) {
@@ -960,6 +980,14 @@ void setup() {
 
 void loop() {
   net::loop();
+  weatherLoop();
+  static int led = -1;
+  static uint32_t seen = 0;
+  if (seen != settingsVersion()) {
+    seen = settingsVersion();
+    const int wanted = settingsGet().led;
+    if (wanted != led) setBoardLed(led = wanted);
+  }
   coverLoop();
   settingsLoop();
   delay(5);
