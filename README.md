@@ -6,11 +6,14 @@ A Bluetooth speaker with an 80-character, 16-segment LED display. It shows a liv
 spectrum while music plays, the track title when a new song starts, and a clock when
 nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 
-![The display waiting for a Bluetooth connection](docs/photos/waiting-for-bluetooth.jpg)
+![The finished display behind its red acrylic front, showing time and date](docs/photos/front-panel.jpg)
 
-| | |
-|---|---|
-| ![Boot screen](docs/photos/boot-screen.jpg) | ![Clock with date](docs/photos/clock.jpg) |
+*The display behind its new laser-cut front. The protective film is still on, so the scratches
+and streaks are in the film, not in the acrylic.*
+
+| | | |
+|---|---|---|
+| ![The display waiting for a Bluetooth connection](docs/photos/waiting-for-bluetooth.jpg) | ![Boot screen](docs/photos/boot-screen.jpg) | ![Clock with date](docs/photos/clock.jpg) |
 
 ## Features
 
