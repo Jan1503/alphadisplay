@@ -76,6 +76,7 @@ The front is a sheet of red transparent acrylic, PLEXIGLAS GS 3C01, 3 mm. It is
 253.5 × 179.5 mm and screwed onto the wooden frame with ten 3 mm countersunk screws. The
 LEDs shine through the sheet; it has no window. A grille of 39 holes, 3 mm across with
 1.5 mm of material in between, covers the 45 × 25 mm opening of the speaker at the bottom left.
+A mirrored grille at the bottom right lets heat out of the ESP32 and the amplifier.
 
 The screw holes were drilled by hand in 2009, so their positions were measured one by one
 with calipers from the edges of the old panel. [`case/front_panel.py`](case/front_panel.py) writes all files:

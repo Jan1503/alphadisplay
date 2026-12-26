@@ -55,6 +55,12 @@ SPEAKER_Y = PANEL_H - 26.0    # and 26 mm from the bottom edge
 SPEAKER_W = 45.0              # oval opening the grille covers
 SPEAKER_H = 25.0
 
+# A second, mirrored grille at the bottom right lets heat out of the ESP32 and the amplifier.
+# The ESP32's centre is 72 mm from the right and 32 mm from the bottom edge, so it still lies
+# well inside the grille; mirroring it keeps the front symmetric.
+ESP32 = (PANEL_W - 72.0, PANEL_H - 32.0)
+GRILLES = [(SPEAKER_X, SPEAKER_Y), (PANEL_W - SPEAKER_X, SPEAKER_Y)]
+
 HOLE_D = 3.0      # grille hole diameter
 WEB = 1.5         # material left between two holes
 PITCH = HOLE_D + WEB
@@ -90,7 +96,8 @@ def grille(cx, cy, w=SPEAKER_W, h=SPEAKER_H, d=HOLE_D, pitch=PITCH):
 def panel_holes():
     """(x, y, d) of every hole to cut in the panel."""
     holes = [(x, y, SCREW_D) for x, y in SCREWS]
-    holes += [(x, y, HOLE_D) for x, y in grille(SPEAKER_X, SPEAKER_Y)]
+    for cx, cy in GRILLES:
+        holes += [(x, y, HOLE_D) for x, y in grille(cx, cy)]
     return holes
 
 
@@ -127,8 +134,8 @@ def _ellipse_dashed(g, cx, cy, rx, ry, colour, width):
                 (cx + rx * math.cos(t1), cy + ry * math.sin(t1))], fill=colour, width=width)
 
 
-def preview(path, w, h, r, holes, s=5, countersinks=(), speaker=None):
-    """Red acrylic on a dark background, with the speaker opening as a dashed outline."""
+def preview(path, w, h, r, holes, s=5, countersinks=(), outlines=()):
+    """Red acrylic on a dark background, with the grille outlines dashed."""
     m = 20
     img = Image.new("RGB", (round(w * s) + 2 * m, round(h * s) + 2 * m), (30, 30, 30))
     g = ImageDraw.Draw(img)
@@ -140,8 +147,7 @@ def preview(path, w, h, r, holes, s=5, countersinks=(), speaker=None):
     for x, y, d in holes:
         g.ellipse([m + (x - d / 2) * s, m + (y - d / 2) * s,
                    m + (x + d / 2) * s, m + (y + d / 2) * s], fill=(30, 30, 30))
-    if speaker:
-        cx, cy = speaker
+    for cx, cy in outlines:
         _ellipse_dashed(g, m + cx * s, m + cy * s, SPEAKER_W / 2 * s, SPEAKER_H / 2 * s,
                         (255, 220, 120), 2)
     img.save(path)
@@ -176,11 +182,13 @@ def paper(path, dpi=300):
         tx = x + 5 if x < PANEL_W / 2 else x - 11
         ty = y + 3 if y < PANEL_H / 2 else y - 7
         g.text(P(tx, ty), name, fill=(90, 90, 90), font=font)
-    for x, y in grille(SPEAKER_X, SPEAKER_Y):
-        circle(x, y, HOLE_D, "black", 2)
+    for gx, gy in GRILLES:
+        for x, y in grille(gx, gy):
+            circle(x, y, HOLE_D, "black", 2)
+        cx, cy = P(gx, gy)
+        _ellipse_dashed(g, cx, cy, SPEAKER_W / 2 * px, SPEAKER_H / 2 * px, (200, 0, 0), 2)
     cross(SPEAKER_X, SPEAKER_Y, 2.5, (200, 0, 0), 2)
-    cx, cy = P(SPEAKER_X, SPEAKER_Y)
-    _ellipse_dashed(g, cx, cy, SPEAKER_W / 2 * px, SPEAKER_H / 2 * px, (200, 0, 0), 2)
+    cross(*ESP32, 2.5, (0, 90, 200), 2)
 
     # Scale check: a 100 mm bar
     bx, by = 20 * px, (ph - 6) * px
@@ -191,7 +199,7 @@ def paper(path, dpi=300):
            fill="black", font=font)
     g.text((20 * px, 7 * px),
            f"Alphadisplay front panel {PANEL_W} x {PANEL_H} mm, seen from the front.  "
-           "Red: speaker centre and opening.",
+           "Red: speaker centre, grille outlines.  Blue: ESP32 centre.",
            fill="black", font=font)
     img.save(path, resolution=dpi)
 
@@ -201,13 +209,13 @@ def main():
     write_svg(HERE / "alphadisplay-front.svg", PANEL_W, PANEL_H, 0, holes)
     write_dxf(HERE / "alphadisplay-front.dxf", PANEL_W, PANEL_H, holes)
     preview(HERE / "alphadisplay-front.png", PANEL_W, PANEL_H, 0, holes,
-            countersinks=SCREWS, speaker=(SPEAKER_X, SPEAKER_Y))
+            countersinks=SCREWS, outlines=GRILLES)
     paper(HERE / "alphadisplay-front-paper.pdf")
 
     test = [(x, y, HOLE_D) for x, y in grille(COUPON_W / 2, COUPON_H / 2)]
     write_svg(HERE / "grille-test.svg", COUPON_W, COUPON_H, COUPON_R, test)
     preview(HERE / "grille-test.png", COUPON_W, COUPON_H, COUPON_R, test, s=12,
-            speaker=(COUPON_W / 2, COUPON_H / 2))
+            outlines=[(COUPON_W / 2, COUPON_H / 2)])
 
     n = len(holes) - len(SCREWS)
     print(f"panel {PANEL_W} x {PANEL_H} mm, {len(SCREWS)} screw holes, {n} grille holes")
