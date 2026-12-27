@@ -662,7 +662,9 @@ static void testNews() {
 
   // Nothing is lost by the word wrap, long words get a hyphen
   Canvas c;
-  drawNews(c, news, 3, NEWS_INTRO_MS + NEWS_PAGE_MS);
+  news.count = 1;
+  memcpy(news.title[0], news.title[3], sizeof(news.title[0]));
+  drawNews(c, news, 0, newsMs(news, 0) - 1);
   CHECK(c.cell[15 + COLS * 0] == FONT['-'] || c.cell[15 + COLS * 1] == FONT['-']);
   uint16_t cells[News::TEXT];
   const int count = layoutText(news.title[3], cells, News::TEXT);
@@ -691,12 +693,17 @@ static void testNews() {
     News big = {};
     CHECK(parseNews(feed, big) && big.count == News::MAX);
     const uint32_t total = newsMs(big, 10);
-    CHECK(total >= NEWS_INTRO_MS + NEWS_ROUND * 2 * NEWS_PAGE_MS);
+    CHECK(total > NEWS_INTRO_MS + NEWS_ROUND * 11 * NEWS_ROW_MS);
+    // It ends with the last row at the bottom
+    drawNews(c, big, 10, total - 1);
+    bool bottom = false;
+    for (int i = 0; i < COLS; i++) bottom |= c.cell[4 * COLS + i] != 0;
+    CHECK(bottom);
     for (uint32_t ms = 0; ms < total + 20000; ms += 170) drawNews(c, big, 10, ms);
   }
   const News none = {};
   drawNews(c, none, 0, 50000);
-  CHECK(newsMs(none, 0) == NEWS_INTRO_MS);
+  CHECK(newsMs(none, 0) == NEWS_INTRO_MS + 2 * NEWS_HOLD_MS);
 }
 
 static void testGerman() {

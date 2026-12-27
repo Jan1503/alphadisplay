@@ -18,8 +18,8 @@ bool parseNews(const char* rss, News& out);
 
 constexpr int NEWS_ROUND = 5;  // headlines per turn
 constexpr uint32_t NEWS_INTRO_MS = 3000;
-constexpr uint32_t NEWS_PAGE_MS = 3000;  // plus the time per row
-constexpr uint32_t NEWS_ROW_MS = 1000;
+constexpr uint32_t NEWS_HOLD_MS = 3500;  // at the start and at the end
+constexpr uint32_t NEWS_ROW_MS = 1300;   // then everything moves up one row
 // Duration of a turn that starts with the headline first
 uint32_t newsMs(const News& news, int first);
 void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs);

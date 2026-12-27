@@ -132,23 +132,25 @@ struct Text {
     int at = 0;
     while (rowCount < MAX_ROWS && nextRow(cells, count, at, rows[rowCount])) at = rows[rowCount++].to;
   }
-  int rowsOn(int page) const { return rowCount - page * ROWS < ROWS ? rowCount - page * ROWS : ROWS; }
-  uint32_t pageMs(int page) const { return NEWS_PAGE_MS + rowsOn(page) * NEWS_ROW_MS; }
-  int pages() const { return (rowCount + ROWS - 1) / ROWS; }
-  uint32_t ms() const { return pages() * NEWS_PAGE_MS + rowCount * NEWS_ROW_MS; }
-  void draw(Canvas& canvas, int page) const {
-    const int first = page * ROWS;
-    const int shown = rowsOn(page);
-    for (int r = 0; r < shown; r++) {
-      const Row& row = rows[first + r];
-      const int y = (ROWS - shown) / 2 + r;
-      canvas.drawCells(y, cells + row.from, row.to - row.from);
-      if (row.hyphen) canvas.cell[y * COLS + COLS - 1] = FONT[static_cast<uint8_t>('-')];
+  // Draws the rows that are visible if the text starts at the row top.
+  void draw(Canvas& canvas, int top) const {
+    for (int i = 0; i < rowCount; i++) {
+      const int y = top + i;
+      if (y < 0 || y >= ROWS) continue;
+      canvas.drawCells(y, cells + rows[i].from, rows[i].to - rows[i].from);
+      if (rows[i].hyphen) canvas.cell[y * COLS + COLS - 1] = FONT[static_cast<uint8_t>('-')];
     }
   }
 };
 
 int roundSize(const News& news) { return news.count < NEWS_ROUND ? news.count : NEWS_ROUND; }
+
+// Rows to move until the last one is visible
+int scrollSteps(const News& news, int first) {
+  int rows = -1;  // no line after the last headline
+  for (int i = 0; i < roundSize(news); i++) rows += Text(news.title[(first + i) % news.count]).rowCount + 1;
+  return rows > ROWS ? rows - ROWS : 0;
+}
 
 }  // namespace
 
@@ -173,9 +175,7 @@ bool parseNews(const char* rss, News& out) {
 }
 
 uint32_t newsMs(const News& news, int first) {
-  uint32_t ms = NEWS_INTRO_MS;
-  for (int i = 0; i < roundSize(news); i++) ms += Text(news.title[(first + i) % news.count]).ms();
-  return ms;
+  return NEWS_INTRO_MS + 2 * NEWS_HOLD_MS + scrollSteps(news, first) * NEWS_ROW_MS;
 }
 
 void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs) {
@@ -186,17 +186,17 @@ void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs) {
     decrypt(canvas, elapsedMs, DECRYPT_MS, 1);
     return;
   }
-  uint32_t ms = elapsedMs - NEWS_INTRO_MS;
-  for (int i = 0; i < roundSize(news); i++) {
+  // All headlines below each other, with a line in between, move upwards.
+  const uint32_t ms = elapsedMs - NEWS_INTRO_MS;
+  const int steps = scrollSteps(news, first);
+  const int moved = ms < NEWS_HOLD_MS ? 0 : (ms - NEWS_HOLD_MS) / NEWS_ROW_MS + 1;
+  int top = -(moved < steps ? moved : steps);
+  for (int i = 0; i < roundSize(news) && top < ROWS; i++) {
     const Text text(news.title[(first + i) % news.count]);
-    for (int page = 0; page < text.pages(); page++) {
-      const uint32_t duration = text.pageMs(page);
-      if (ms < duration || (i + 1 >= roundSize(news) && page + 1 == text.pages())) {
-        text.draw(canvas, page);
-        splitFlap(canvas, ms);
-        return;
-      }
-      ms -= duration;
-    }
+    text.draw(canvas, top);
+    top += text.rowCount;
+    if (top >= 0 && top < ROWS && i + 1 < roundSize(news)) canvas.drawText(top, "----------------");
+    top++;
   }
+  splitFlap(canvas, ms);
 }

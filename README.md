@@ -23,7 +23,7 @@ and streaks are in the film, not in the acrylic.*
 - **Seven screensavers** without music: Matrix rain, starfield, snake, fire, Game of Life,
   a big clock and animated ASCII art
 - **Weather** with animated pictures, wind, humidity, the next 16 hours and three days
-- **News**: the headlines of ZEIT ONLINE, flipping in like on a departure board
+- **News**: the headlines of ZEIT ONLINE, scrolling upwards
 - **English or German** texts on the display and in the web UI
 - **Volume display** when the phone changes the volume
 - **Night mode** that dims the display or turns it off
@@ -36,7 +36,7 @@ and streaks are in the film, not in the acrylic.*
 - **Text effects**: a boot animation, a "decrypt" transition between screens and titles that flip in
   like on a departure board
 - **Web UI** for brightness (also of the LED on the TinyPICO), visuals, clock and a custom ticker text
-- **Flicker-free**: 125 Hz refresh from a timer interrupt and hardware SPI
+- **Flicker-free**: 125 Hz refresh with hardware SPI and light pulses timed by the RMT unit
 
 ![Screensavers and visuals, rendered from the firmware code](docs/effects.gif)
 

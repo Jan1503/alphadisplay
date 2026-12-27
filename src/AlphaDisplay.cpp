@@ -3,15 +3,19 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <driver/gpio.h>
+#include <esp_private/periph_ctrl.h>
+#include <esp_rom_gpio.h>
+#include <hal/rmt_ll.h>
 #include <rom/ets_sys.h>
+#include <soc/gpio_sig_map.h>
 #include <soc/gpio_struct.h>
+#include <soc/rmt_struct.h>
 #include <soc/spi_struct.h>
 
 #include "config.h"
 
 namespace {
 
-constexpr uint32_t OE_MASK = 1u << PIN_DISP_OE;
 constexpr uint32_t STROBE_MASK = 1u << PIN_DISP_STROBE;
 constexpr int SHIFT_BITS = 240;
 constexpr uint32_t SHIFT_US = SHIFT_BITS * 1000000ull / DISP_SPI_HZ + 10;
@@ -19,11 +23,44 @@ constexpr uint32_t DARK_US = DISP_SETTLE_US + SHIFT_US + DISP_GAP_US;
 constexpr uint32_t MAX_LIT_US = DISP_SLOT_US - DARK_US;
 constexpr uint32_t MIN_LIT_US = 5;  // A6276: OE pulse of at least 4.5 us
 
-static_assert(PIN_DISP_OE < 32 && PIN_DISP_STROBE < 32, "GPIO.out_w1ts only covers GPIO 0-31");
+static_assert(PIN_DISP_STROBE < 32, "GPIO.out_w1ts only covers GPIO 0-31");
 static_assert(DISP_SPI_HZ <= 10000000, "A6276: 10 MHz max. when cascaded");
 static_assert(DISP_SLOT_US > 2 * DARK_US, "Display would be dark most of the time");
 
 SPIClass spi(VSPI);
+
+// ---- Light pulse ------------------------------------------------------------
+//
+// The RMT unit makes the pulse on OE, so the hardware ends it on time. When an
+// interrupt did that, it was late now and then (WiFi, Bluetooth, flash access),
+// and the digit that was lit at that moment flashed up.
+constexpr int RMT_CHANNEL = 0;
+constexpr uint32_t PULSE_DELAY_US = 5;  // until the interrupt has started the pulse
+static_assert(MAX_LIT_US < 32768, "RMT: 15 bits");
+
+volatile uint32_t* const pulse = reinterpret_cast<volatile uint32_t*>(0x3FF56800);  // RMT memory, channel 0
+
+void beginPulse() {
+  periph_module_enable(PERIPH_RMT_MODULE);
+  rmt_ll_enable_periph_clock(&RMT, true);
+  rmt_ll_mem_power_by_pmu(&RMT);
+  rmt_ll_enable_mem_access_nonfifo(&RMT, true);
+  rmt_ll_set_group_clock_src(&RMT, RMT_CHANNEL, RMT_CLK_SRC_APB, 1, 0, 0);
+  rmt_ll_tx_set_channel_clock_div(&RMT, RMT_CHANNEL, 80);  // 1 us
+  rmt_ll_tx_set_mem_blocks(&RMT, RMT_CHANNEL, 1);
+  rmt_ll_tx_enable_carrier_modulation(&RMT, RMT_CHANNEL, false);
+  rmt_ll_tx_enable_loop(&RMT, RMT_CHANNEL, false);
+  rmt_ll_tx_fix_idle_level(&RMT, RMT_CHANNEL, 1, true);  // dark
+  RMT.conf_ch[RMT_CHANNEL].conf1.mem_owner = RMT_LL_MEM_OWNER_SW;  // the unit reads
+  esp_rom_gpio_connect_out_signal(PIN_DISP_OE, RMT_SIG_OUT0_IDX + RMT_CHANNEL, false, false);
+}
+
+// OE low for some microseconds, then high again
+inline __attribute__((always_inline)) void startPulse(uint32_t us) {
+  *pulse = us | 1u << 31;  // low, then high with length 0: the end
+  rmt_ll_tx_reset_pointer(&RMT, RMT_CHANNEL);
+  rmt_ll_tx_start(&RMT, RMT_CHANNEL);
+}
 
 uint8_t reverseBits(uint8_t v) {
   v = (v >> 4) | (v << 4);
@@ -40,6 +77,7 @@ bool AlphaDisplay::begin() {
   digitalWrite(PIN_DISP_OE, HIGH);
   pinMode(PIN_DISP_STROBE, OUTPUT);
   digitalWrite(PIN_DISP_STROBE, LOW);
+  beginPulse();
 
   if (!spi.begin(PIN_DISP_CLK, -1, PIN_DISP_DATA, -1)) return false;
   // Stays acquired forever, the interrupt writes to the registers directly.
@@ -108,11 +146,6 @@ void IRAM_ATTR AlphaDisplay::startShift() {
 // disturb the chain: from the third module on, only ones arrive.
 uint32_t IRAM_ATTR AlphaDisplay::step() {
   switch (phase_) {
-    case Phase::Dark:
-      GPIO.out_w1ts = OE_MASK;
-      phase_ = Phase::Shift;
-      return DISP_SETTLE_US + MAX_LIT_US - litNowUs_;
-
     case Phase::Shift:
       if (++digit_ == DIGITS) {
         digit_ = 0;
@@ -135,11 +168,9 @@ uint32_t IRAM_ATTR AlphaDisplay::step() {
 
     case Phase::Light:
     default:
-      litNowUs_ = litUs_;
-      phase_ = Phase::Dark;
-      if (litNowUs_ == 0) return MIN_LIT_US;  // brightness 0: stay dark
-      GPIO.out_w1tc = OE_MASK;
-      return litNowUs_;
+      phase_ = Phase::Shift;
+      if (litUs_) startPulse(litUs_);  // brightness 0: stay dark
+      return PULSE_DELAY_US + MAX_LIT_US + DISP_SETTLE_US;
   }
 }
 

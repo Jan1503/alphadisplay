@@ -202,6 +202,7 @@ void connectFailed() {
 // ---- Firmware update --------------------------------------------------------
 
 std::atomic<bool> onTrial{false};  // new firmware, not confirmed yet
+bool rolledBack = false;           // read once: flash access stops the display for some ms
 uint8_t* image = nullptr;  // received firmware
 size_t imageSize = 0;
 uint32_t restartMs = 0;
@@ -216,6 +217,7 @@ void checkTrial(void*) {
 }
 
 void beginTrial() {
+  rolledBack = esp_ota_get_last_invalid_partition();
   esp_ota_img_states_t status;
   if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &status) != ESP_OK ||
       status != ESP_OTA_IMG_PENDING_VERIFY) {
@@ -436,7 +438,7 @@ void sendState() {
   json += ",\"version\":\"" FIRMWARE_VERSION "\",\"trial\":";
   json += onTrial ? "true" : "false";
   json += ",\"rolledBack\":";
-  json += esp_ota_get_last_invalid_partition() ? "true" : "false";
+  json += rolledBack ? "true" : "false";
   json += ",\"setup\":";
   json += state == State::Setup ? "true" : "false";
   json += ",\"ssid\":";

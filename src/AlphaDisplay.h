@@ -20,7 +20,7 @@ class AlphaDisplay {
   static constexpr int MODULES = 10;
   static constexpr int WORDS = 8;  // 30 bytes, rounded up to whole registers
 
-  enum class Phase : uint8_t { Dark, Shift, Latch, Light };
+  enum class Phase : uint8_t { Shift, Latch, Light };
 
   static bool onAlarm(gptimer_handle_t timer, const gptimer_alarm_event_data_t* event, void* self);
   uint32_t step();
@@ -31,8 +31,7 @@ class AlphaDisplay {
   volatile uint8_t front_ = 0;
   volatile bool swapPending_ = false;
   volatile uint32_t litUs_ = 0;
-  uint32_t litNowUs_ = 0;
   uint8_t digit_ = 0;
-  Phase phase_ = Phase::Dark;
+  Phase phase_ = Phase::Shift;
   gptimer_handle_t timer_ = nullptr;
 };
