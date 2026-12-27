@@ -33,6 +33,7 @@ void clampValues(Settings& s) {
   s.alarmVolume = constrain(s.alarmVolume, 1, 100);
   s.nightFrom %= DAY_MINUTES;
   s.nightTo %= DAY_MINUTES;
+  s.newsRowMs = constrain(s.newsRowMs, 400, 3000);
   s.changeSeconds = constrain(s.changeSeconds, 10, 3600);
 }
 
@@ -67,6 +68,7 @@ void settingsBegin() {
   current.latitude = prefs.getFloat("lat", 0.0f);
   current.longitude = prefs.getFloat("lon", 0.0f);
   current.showNews = prefs.getBool("news", false);
+  current.newsRowMs = prefs.getUShort("newsrow", NEWS_ROW_MS);
   current.german = prefs.getBool("german", false);
   prefs.end();
   clampValues(current);
@@ -123,6 +125,7 @@ void settingsLoop() {
   if (current.latitude != saved.latitude) prefs.putFloat("lat", current.latitude);
   if (current.longitude != saved.longitude) prefs.putFloat("lon", current.longitude);
   if (current.showNews != saved.showNews) prefs.putBool("news", current.showNews);
+  if (current.newsRowMs != saved.newsRowMs) prefs.putUShort("newsrow", current.newsRowMs);
   if (current.german != saved.german) prefs.putBool("german", current.german);
   prefs.end();
   saved = current;

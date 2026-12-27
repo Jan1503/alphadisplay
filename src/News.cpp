@@ -174,11 +174,16 @@ bool parseNews(const char* rss, News& out) {
   return count > 0;
 }
 
-uint32_t newsMs(const News& news, int first) {
-  return NEWS_INTRO_MS + 2 * NEWS_HOLD_MS + scrollSteps(news, first) * NEWS_ROW_MS;
+uint32_t newsMs(const News& news, int first, uint32_t rowMs) {
+  return NEWS_INTRO_MS + 2 * NEWS_HOLD_MS + scrollSteps(news, first) * rowMs;
 }
 
-void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs) {
+uint32_t newsAtSpeed(uint32_t elapsedMs, uint32_t oldRowMs, uint32_t rowMs) {
+  constexpr uint32_t START = NEWS_INTRO_MS + NEWS_HOLD_MS;
+  return elapsedMs < START ? elapsedMs : START + static_cast<uint64_t>(elapsedMs - START) * rowMs / oldRowMs;
+}
+
+void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs, uint32_t rowMs) {
   canvas.clear();
   if (elapsedMs < NEWS_INTRO_MS || !news.count) {
     canvas.drawCentered(1, tr("NEWS FROM", "NACHRICHTEN"));
@@ -189,7 +194,7 @@ void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs) {
   // All headlines below each other, with a line in between, move upwards.
   const uint32_t ms = elapsedMs - NEWS_INTRO_MS;
   const int steps = scrollSteps(news, first);
-  const int moved = ms < NEWS_HOLD_MS ? 0 : (ms - NEWS_HOLD_MS) / NEWS_ROW_MS + 1;
+  const int moved = ms < NEWS_HOLD_MS ? 0 : (ms - NEWS_HOLD_MS) / rowMs + 1;
   int top = -(moved < steps ? moved : steps);
   for (int i = 0; i < roundSize(news) && top < ROWS; i++) {
     const Text text(news.title[(first + i) % news.count]);

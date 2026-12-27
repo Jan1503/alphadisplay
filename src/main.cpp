@@ -704,7 +704,11 @@ void uiTask(void*) {
 
     if (settingsSeen != settingsVersion()) {
       settingsSeen = settingsVersion();
+      const uint32_t oldRowMs = settings.newsRowMs;
       settings = settingsGet();
+      if (slot == Slot::News && oldRowMs) {
+        slotMs = now - newsAtSpeed(now - slotMs, oldRowMs, settings.newsRowMs);  // the text does not jump
+      }
       ticker.set(settings.ticker);
       if (!(settings.visuals >> static_cast<int>(visual) & 1)) nextVisual();
     }
@@ -840,7 +844,7 @@ void uiTask(void*) {
         constexpr int SLOTS = static_cast<int>(Slot::Count);
         const bool available[SLOTS] = {clockOn, haveWeather, haveNews, savers != 0};
         const uint32_t duration[SLOTS] = {CLOCK_MS, weatherPages(weather) * WEATHER_PAGE_MS,
-                                          slot == Slot::News ? newsMs(news, newsFirst) : 0, SAVER_MS};
+                                          slot == Slot::News ? newsMs(news, newsFirst, settings.newsRowMs) : 0, SAVER_MS};
         if (!wasIdle) {
           slot = Slot::Clock;
           slotMs = now;
@@ -924,7 +928,7 @@ void uiTask(void*) {
         break;
       case Scene::Update: drawUpdate(canvas, updatePercent); break;
       case Scene::Weather: drawWeather(canvas, weather, settings.place, now - slotMs); break;
-      case Scene::News: drawNews(canvas, news, newsFirst, now - slotMs); break;
+      case Scene::News: drawNews(canvas, news, newsFirst, now - slotMs, settings.newsRowMs); break;
       case Scene::Saver: stage.draw(UI_FRAME_MS); break;
       case Scene::Ticker:
         canvas.clear();

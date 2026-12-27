@@ -421,6 +421,8 @@ void sendState() {
   }
   json += ",\"news\":";
   json += s.showNews ? "true" : "false";
+  json += ",\"newsRow\":";
+  json += s.newsRowMs;
   json += ",\"headlines\":";
   json += newsCount();
   json += ",\"german\":";
@@ -488,6 +490,7 @@ void handleSet() {
   if (server.hasArg("led")) s.led = constrain(server.arg("led").toInt(), 0, 100);
   if (server.hasArg("weather")) s.showWeather = server.arg("weather") == "1";
   if (server.hasArg("news")) s.showNews = server.arg("news") == "1";
+  if (server.hasArg("newsRow")) s.newsRowMs = constrain(server.arg("newsRow").toInt(), 400, 3000);
   if (server.hasArg("german")) s.german = server.arg("german") == "1";
   if (server.hasArg("place") && server.hasArg("lat") && server.hasArg("lon")) {
     copyUtf8(s.place, server.arg("place").c_str(), sizeof(s.place));

@@ -34,6 +34,7 @@ struct Settings {
   char place[PLACE_TEXT];  // UTF-8, empty = no weather
   float latitude, longitude;
   bool showNews;
+  uint16_t newsRowMs;  // scroll speed, time per row
   bool german;  // texts on the display and the web page
 };
 

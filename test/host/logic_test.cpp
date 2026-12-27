@@ -664,7 +664,7 @@ static void testNews() {
   Canvas c;
   news.count = 1;
   memcpy(news.title[0], news.title[3], sizeof(news.title[0]));
-  drawNews(c, news, 0, newsMs(news, 0) - 1);
+  drawNews(c, news, 0, newsMs(news, 0, 1300) - 1, 1300);
   CHECK(c.cell[15 + COLS * 0] == FONT['-'] || c.cell[15 + COLS * 1] == FONT['-']);
   uint16_t cells[News::TEXT];
   const int count = layoutText(news.title[3], cells, News::TEXT);
@@ -692,18 +692,25 @@ static void testNews() {
     }
     News big = {};
     CHECK(parseNews(feed, big) && big.count == News::MAX);
-    const uint32_t total = newsMs(big, 10);
-    CHECK(total > NEWS_INTRO_MS + NEWS_ROUND * 11 * NEWS_ROW_MS);
+    const uint32_t total = newsMs(big, 10, 1300);
+    CHECK(total > NEWS_INTRO_MS + NEWS_ROUND * 11 * 1300);
+    // Another speed in between shows the same rows
+    for (uint32_t ms = 0; ms < total; ms += 1300) {
+      Canvas before, after;
+      drawNews(before, big, 10, ms, 1300);
+      drawNews(after, big, 10, newsAtSpeed(ms, 1300, 400), 400);
+      CHECK(memcmp(&before, &after, sizeof(before)) == 0);
+    }
     // It ends with the last row at the bottom
-    drawNews(c, big, 10, total - 1);
+    drawNews(c, big, 10, total - 1, 1300);
     bool bottom = false;
     for (int i = 0; i < COLS; i++) bottom |= c.cell[4 * COLS + i] != 0;
     CHECK(bottom);
-    for (uint32_t ms = 0; ms < total + 20000; ms += 170) drawNews(c, big, 10, ms);
+    for (uint32_t ms = 0; ms < total + 20000; ms += 170) drawNews(c, big, 10, ms, 1300);
   }
   const News none = {};
-  drawNews(c, none, 0, 50000);
-  CHECK(newsMs(none, 0) == NEWS_INTRO_MS + 2 * NEWS_HOLD_MS);
+  drawNews(c, none, 0, 50000, 1300);
+  CHECK(newsMs(none, 0, 1300) == NEWS_INTRO_MS + 2 * NEWS_HOLD_MS);
 }
 
 static void testGerman() {

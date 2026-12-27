@@ -143,7 +143,7 @@ to about 1 km, every 15 minutes, but not while music plays.
 
 Turn on **Show headlines** in the web UI (it is off at first). Without music, five headlines at a time
 then take turns with the clock, the weather and the screensavers. The [feed of ZEIT ONLINE](https://newsfeed.zeit.de/index)
-is loaded every 15 minutes, but not while music plays. It is in German, and one of the few that still
+is loaded every 15 minutes, but not while music plays. The scroll speed can be set. The feed is in German, and one of the few that still
 work without HTTPS, for which the ESP32 has too little memory left next to Bluetooth and WiFi. The
 headlines belong to ZEIT ONLINE; this is meant for private use at home.
 

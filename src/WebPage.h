@@ -88,6 +88,7 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
 <section><h2>News</h2>
 <p class="hint gap" id="nnow"></p>
 <label class="row">Show headlines<input type="checkbox" id="news"></label>
+<label class="field"><span>Scroll speed</span><input id="newsRow" type="range" min="400" max="3000" step="100"></label>
 <div class="btns"><button id="nshow">Show now</button></div>
 <p class="hint">German headlines of ZEIT ONLINE, five at a time. They take turns with the clock, the weather and the screensavers when no music plays.</p></section>
 
@@ -185,6 +186,7 @@ const D={"Previous":"Zurück",
 "Search":"Suchen",
 "Takes turns with the clock and the screensavers when no music plays. Data by open-meteo.com.":"Wechselt sich ohne Musik mit den anderen Anzeigen ab. Daten von open-meteo.com.",
 "News":"Nachrichten",
+"Scroll speed":"Scrollgeschwindigkeit",
 "Show headlines":"Schlagzeilen zeigen",
 "German headlines of ZEIT ONLINE, five at a time. They take turns with the clock, the weather and the screensavers when no music plays.":"Schlagzeilen von ZEIT ONLINE, immer fünf auf einmal. Sie wechseln sich ohne Musik mit Uhr, Wetter und Bildschirmschonern ab.",
 "Message":"Nachricht",
@@ -302,7 +304,7 @@ function fill(s){
  if(![...$('change').options].some(o=>o.value==s.change))$('change').add(new Option(s.change+' '+t('seconds'),s.change));
  put($('change'),s.change);$('title').checked=s.title;$('clock').checked=s.clock;$('flap').checked=s.flap;$('volume').checked=s.volume;
  put($('led'),s.led);$('weather').checked=s.weather;$('wnow').textContent=s.place?s.place+(s.sky?': '+s.temperature.toLocaleString(L?'de':'en',{minimumFractionDigits:1})+' °C, '+(L?s.sky[0]+s.sky.slice(1).toLowerCase():s.sky.toLowerCase()):s.weather?t(': not loaded yet'):''):t('Search for your place first.');
- $('news').checked=s.news;$('nnow').hidden=!s.news;$('nnow').textContent=s.headlines?s.headlines+t(' headlines loaded'):t('Not loaded yet');heads=s.headlines;
+ $('news').checked=s.news;put($('newsRow'),3400-s.newsRow);$('nnow').hidden=!s.news;$('nnow').textContent=s.headlines?s.headlines+t(' headlines loaded'):t('Not loaded yet');heads=s.headlines;
  savers.forEach(b=>b.checked=s.savers>>b.dataset.s&1);
  put($('night'),s.night);put($('nightBrightness'),s.nightBrightness);['nightFrom','nightTo','alarmTime'].forEach(i=>put($(i),clock(s[i])));
  const we=['','','The saved network was not found. Check the name; 5 GHz networks do not work.','Connecting failed. Please check the password.','Connecting to the router failed.'][s.wifiError]||'';
@@ -311,6 +313,7 @@ function fill(s){
 async function load(){if(document.hidden||busy)return;try{fill(await(await fetch('/api/state')).json())}catch(e){$('now').textContent=t('Cannot reach the device')}}
 $('brightness').onchange=e=>set({brightness:e.target.value});
 boxes.forEach(b=>b.onchange=()=>{const m=boxes.reduce((a,x)=>a|(x.checked<<x.dataset.v),0);if(!m){b.checked=true;return say('At least one visual has to stay on')}set({visuals:m})});
+$('newsRow').onchange=e=>set({newsRow:3400-e.target.value}); // right is fast
 $('german').onchange=async e=>{await set({german:e.target.value});nets(false)};
 $('change').onchange=e=>set({change:e.target.value});
 ['title','clock','flap','volume','alarm','weather','news'].forEach(i=>$(i).onchange=e=>set({[i]:+e.target.checked}));

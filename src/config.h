@@ -66,6 +66,7 @@ constexpr uint32_t SETUP_ALTERNATE_MS = 8000;  // alternates with the WiFi hint
 constexpr uint32_t ADDRESS_MS = 10000;         // show the address after connecting
 constexpr uint32_t TICKER_STEP_MS = 180;
 constexpr uint32_t MESSAGE_STEP_MS = 140;
+constexpr uint16_t NEWS_ROW_MS = 1300;         // default, adjustable in the web UI
 
 // ---- Alarm ------------------------------------------------------------------
 constexpr uint32_t ALARM_MS = 5 * 60000;    // stops by itself
