@@ -18,6 +18,8 @@
 #include "../../src/Spectrum.h"
 #include "../../src/State.h"
 #include "../../src/Visuals.h"
+#include "../../src/Language.h"
+#include "../../src/News.h"
 #include "../../src/Weather.h"
 
 static int failures = 0;
@@ -641,6 +643,72 @@ static void testCover() {
   CHECK(c.id() == 0 && c.next(500000, h) == Action::None);
 }
 
+static void testNews() {
+  static const char FEED[] =
+      "HTTP/1.1 200 OK\r\n\r\n<rss><channel><title>Name of the feed</title>"
+      "<item>\n <title>B\u00f6rse &amp; Politik: &quot;Ja&quot; &#8211; sagt&#x21; </title><category>News</category></item>"
+      "<item><title><![CDATA[A &amp; B <b>]]></title></item>"
+      "<item><title>Film</title><category>Video</category></item>"
+      "<item><title>  </title></item><item><link>x</link></item>"
+      "<item><title>&unknown; &#; &#xZZ; 5 & 6</title></item>"
+      "<item><title>Donaudampfschifffahrtsgesellschaft: Ende. Aus.</title></item>"
+      "<item><title>Cut off</title><desc";
+  News news = {};
+  CHECK(parseNews(FEED, news));
+  CHECK(news.count == 4);
+  CHECK(strcmp(news.title[0], "BOERSE & POLITIK. \"JA\" - SAGT!") == 0);
+  CHECK(strcmp(news.title[1], "A &AMP; B <B>") == 0);
+  CHECK(strcmp(news.title[2], "&UNKNOWN; &#; &#XZZ; 5 & 6") == 0);
+
+  // Nothing is lost by the word wrap, long words get a hyphen
+  Canvas c;
+  drawNews(c, news, 3, NEWS_INTRO_MS + NEWS_PAGE_MS);
+  CHECK(c.cell[15 + COLS * 0] == FONT['-'] || c.cell[15 + COLS * 1] == FONT['-']);
+  uint16_t cells[News::TEXT];
+  const int count = layoutText(news.title[3], cells, News::TEXT);
+  int want = 0, got = 0;
+  for (int i = 0; i < count; i++) want += cells[i] != 0;
+  for (uint16_t v : c.cell) got += v != 0;
+  CHECK(got - want >= 1 && got - want <= 3);
+
+  char part[sizeof(FEED)];
+  for (size_t n = 0; n < sizeof(FEED); n++) {
+    memcpy(part, FEED, n);
+    part[n] = 0;
+    News cut = {};
+    CHECK(parseNews(part, cut) == (cut.count > 0));
+  }
+
+  // The longest possible headlines, with and without spaces
+  static char feed[News::MAX * 700 + 1000];
+  for (int spaces = 0; spaces < 3; spaces++) {
+    char* p = feed;
+    for (int i = 0; i < News::MAX + 3; i++) {
+      p += sprintf(p, "<item><title>");
+      for (int k = 0; k < 400; k++) *p++ = spaces == 0 ? 'X' : k % (spaces == 1 ? 2 : 10) ? 'M' : ' ';
+      p += sprintf(p, "</title></item>");
+    }
+    News big = {};
+    CHECK(parseNews(feed, big) && big.count == News::MAX);
+    const uint32_t total = newsMs(big, 10);
+    CHECK(total >= NEWS_INTRO_MS + NEWS_ROUND * 2 * NEWS_PAGE_MS);
+    for (uint32_t ms = 0; ms < total + 20000; ms += 170) drawNews(c, big, 10, ms);
+  }
+  const News none = {};
+  drawNews(c, none, 0, 50000);
+  CHECK(newsMs(none, 0) == NEWS_INTRO_MS);
+}
+
+static void testGerman() {
+  german = true;
+  for (int code = 0; code < 100; code++) CHECK(strlen(describeWeather(code)) <= 8);
+  CHECK(strcmp(describeWeather(0), "KLAR") == 0);
+  Canvas c;
+  drawVolume(c, 100);
+  CHECK(c.cell[0] == FONT['L'] && c.cell[15] == FONT['%']);
+  german = false;
+}
+
 static void testWeather() {
   char path[448];
   weatherPath(path, sizeof(path), -33.8688f, 151.2093f);
@@ -718,6 +786,8 @@ int main() {
   testMark();
   testCover();
   testWeather();
+  testNews();
+  testGerman();
   printf(failures ? "%d failures\n" : "All tests passed\n", failures);
   return failures != 0;
 }

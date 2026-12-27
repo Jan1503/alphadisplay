@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 #include "Font.h"
+#include "Language.h"
 
 namespace {
 
@@ -436,7 +437,7 @@ void drawCat(Canvas& canvas, uint32_t ms) {
   drawArt(canvas, 1, col, " /\\_/\\ ");
   drawArt(canvas, 2, col, ms % 2200 < 180 ? "( - - )" : "( o o )");
   drawArt(canvas, 3, col, talks && ms / 300 % 2 ? " > O < " : " > ^ < ");
-  if (talks) drawArt(canvas, 1, 10, "MEOW");
+  if (talks) drawArt(canvas, 1, 10, tr("MEOW", "MIAU"));
 }
 
 void drawDancers(Canvas& canvas, uint32_t ms) {

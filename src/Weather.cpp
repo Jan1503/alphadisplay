@@ -9,6 +9,7 @@
 
 #include "Effects.h"
 #include "Font.h"
+#include "Language.h"
 #include "Savers.h"
 #include "config.h"
 
@@ -158,9 +159,11 @@ Sky skyOf(int code) {
 }  // namespace
 
 const char* describeWeather(int code) {
-  static const char* const NAMES[] = {"CLEAR",   "FAIR", "CLOUDY", "OVERCAST", "FOG",
-                                      "DRIZZLE", "RAIN", "SNOW",   "SHOWERS",  "STORM"};
-  return NAMES[static_cast<int>(skyOf(code))];
+  static const char* const NAMES[][2] = {{"CLEAR", "KLAR"},     {"FAIR", "HEITER"}, {"CLOUDY", "WOLKIG"},
+                                         {"OVERCAST", "BEDECKT"}, {"FOG", "NEBEL"},   {"DRIZZLE", "NIESEL"},
+                                         {"RAIN", "REGEN"},     {"SNOW", "SCHNEE"}, {"SHOWERS", "SCHAUER"},
+                                         {"STORM", "GEWITTER"}};
+  return NAMES[static_cast<int>(skyOf(code))][german];
 }
 
 // ---- Drawing ----------------------------------------------------------------
@@ -367,17 +370,18 @@ void drawDetails(Canvas& canvas, const Weather& w, const char* place, uint32_t m
   line(canvas, 2, text);
   snprintf(text, sizeof(text), "WIND %d KM/H", w.wind);
   line(canvas, 3, text);
-  snprintf(text, sizeof(text), "HUMIDITY %d%%", w.humidity);
+  snprintf(text, sizeof(text), tr("HUMIDITY %d%%", "FEUCHTE %d%%"), w.humidity);
   line(canvas, 4, text);
 }
 
 void drawDays(Canvas& canvas, const Weather& w) {
-  static const char* const NAMES[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-  line(canvas, 0, "DAY   ^C    RAIN");
+  static const char* const DAYS[][2] = {{"SUN", "SO"}, {"MON", "MO"}, {"TUE", "DI"}, {"WED", "MI"},
+                                        {"THU", "DO"}, {"FRI", "FR"}, {"SAT", "SA"}};
+  line(canvas, 0, tr("DAY   ^C    RAIN", "TAG   ^C   REGEN"));
   for (int i = 0; i < Weather::DAYS; i++) {
     const Weather::Day& day = w.days[i];
     char text[4 * COLS];
-    snprintf(text, sizeof(text), "%-4s%3d/%-3d%4d%%", NAMES[day.weekday], day.low, day.high, day.rain);
+    snprintf(text, sizeof(text), "%-4s%3d/%-3d%4d%%", DAYS[day.weekday][german], day.low, day.high, day.rain);
     canvas.drawText(2 + i, text);
   }
 }
@@ -407,7 +411,7 @@ void drawTemperatures(Canvas& canvas, const Weather& w, uint32_t ms) {
     if (t > high) high = t;
   }
   char text[2 * COLS];
-  snprintf(text, sizeof(text), "%d TO %d^C", low, high);
+  snprintf(text, sizeof(text), tr("%d TO %d^C", "%d BIS %d^C"), low, high);
   line(canvas, 0, text);
   drawHourMarks(canvas, w);
   const int span = high - low < 4 ? 4 : high - low;  // small changes stay small
@@ -431,7 +435,7 @@ int highestRain(const Weather& w) {
 
 void drawRainChance(Canvas& canvas, const Weather& w, uint32_t ms) {
   char text[2 * COLS];
-  snprintf(text, sizeof(text), "RAIN MAX %d%%", highestRain(w));
+  snprintf(text, sizeof(text), tr("RAIN MAX %d%%", "REGEN MAX %d%%"), highestRain(w));
   line(canvas, 0, text);
   drawHourMarks(canvas, w);
   for (int c = 0; c < COLS && c * REVEAL_MS <= ms; c++) {

@@ -33,6 +33,8 @@ struct Settings {
   bool showWeather;
   char place[PLACE_TEXT];  // UTF-8, empty = no weather
   float latitude, longitude;
+  bool showNews;
+  bool german;  // texts on the display and the web page
 };
 
 // Is a time of day inside a period that may span midnight?
@@ -59,6 +61,7 @@ extern std::atomic<bool> playing;
 extern std::atomic<bool> nextVisual;     // request: next visual
 extern std::atomic<bool> nextSaver;      // request: start the next screensaver
 extern std::atomic<bool> weatherRequest;  // request: show the weather now
+extern std::atomic<bool> newsRequest;     // request: show the news now
 extern std::atomic<bool> tickerRequest;  // request: show the ticker now
 
 extern std::atomic<AlarmCommand> alarmCommand;

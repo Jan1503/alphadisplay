@@ -2,6 +2,7 @@
 #include <Preferences.h>
 
 #include "Canvas.h"
+#include "Language.h"
 #include "State.h"
 #include "config.h"
 
@@ -65,8 +66,11 @@ void settingsBegin() {
   if (prefs.isKey("place")) prefs.getString("place", current.place, sizeof(current.place));
   current.latitude = prefs.getFloat("lat", 0.0f);
   current.longitude = prefs.getFloat("lon", 0.0f);
+  current.showNews = prefs.getBool("news", false);
+  current.german = prefs.getBool("german", false);
   prefs.end();
   clampValues(current);
+  german = current.german;
   saved = current;
 }
 
@@ -83,6 +87,7 @@ void settingsSet(const Settings& settings) {
   portENTER_CRITICAL(&lock);
   current = next;
   portEXIT_CRITICAL(&lock);
+  german = next.german;
   version++;
   changedMs = millis();
   dirty = true;
@@ -117,6 +122,8 @@ void settingsLoop() {
   if (strcmp(current.place, saved.place) != 0) prefs.putString("place", current.place);
   if (current.latitude != saved.latitude) prefs.putFloat("lat", current.latitude);
   if (current.longitude != saved.longitude) prefs.putFloat("lon", current.longitude);
+  if (current.showNews != saved.showNews) prefs.putBool("news", current.showNews);
+  if (current.german != saved.german) prefs.putBool("german", current.german);
   prefs.end();
   saved = current;
 }

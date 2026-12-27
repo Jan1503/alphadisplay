@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "Font.h"
+#include "Language.h"
 
 namespace {
 
@@ -67,8 +68,8 @@ void splitFlap(Canvas& canvas, uint32_t elapsedMs) {
 }
 
 void drawVolume(Canvas& canvas, int percent) {
-  char text[16];
-  snprintf(text, sizeof(text), "VOLUME %d%%", percent);
+  char text[24];
+  snprintf(text, sizeof(text), tr("VOLUME %d%%", "LAUTSTAERKE %d%%"), percent);
   canvas.clear();
   canvas.drawCentered(0, text);
   for (int row = 2; row < 4; row++) canvas.drawLevel(row, (percent * 2 * COLS + 50) / 100);
@@ -107,10 +108,10 @@ void drawUpdate(Canvas& canvas, int percent) {
   char text[16];
   canvas.clear();
   canvas.drawCentered(0, "UPDATE");
-  snprintf(text, sizeof(text), percent < 100 ? "%d%%" : "RESTARTING", percent);
+  snprintf(text, sizeof(text), percent < 100 ? "%d%%" : tr("RESTARTING", "NEUSTART"), percent);
   canvas.drawCentered(1, text);
   canvas.drawLevel(2, percent * 2 * COLS / 100);
-  canvas.drawCentered(4, "KEEP POWER ON");
+  canvas.drawCentered(4, tr("KEEP POWER ON", "STROM ANLASSEN"));
 }
 
 void drawBoot(Canvas& canvas, uint32_t elapsedMs) {

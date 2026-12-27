@@ -19,7 +19,9 @@
 #include "CoverArt.h"
 #include "Effects.h"
 #include "Font.h"
+#include "Language.h"
 #include "Net.h"
+#include "NewsClient.h"
 #include "Progress.h"
 #include "Savers.h"
 #include "Spectrum.h"
@@ -34,6 +36,7 @@ std::atomic<bool> playing{false};
 std::atomic<bool> nextVisual{false};
 std::atomic<bool> nextSaver{false};
 std::atomic<bool> weatherRequest{false};
+std::atomic<bool> newsRequest{false};
 std::atomic<bool> tickerRequest{false};
 std::atomic<AlarmCommand> alarmCommand{AlarmCommand::None};
 std::atomic<AlarmState> alarmState{AlarmState::Off};
@@ -313,16 +316,23 @@ void soundAlarm() {
 
 using Screen = const char* const[ROWS];
 
-Screen SCREEN_WAITING = {"* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.... *",
-                         "* ------------ *", "* WAITING...... *"};
-Screen SCREEN_CONNECTED = {"*  CONNECTION  *", "*  SUCCESSFUL  *", "* ------------ *",
-                           "*   READY TO   *", "*     PLAY     *"};
-Screen SCREEN_LOST = {"*  CONNECTION  *", "*     LOST     *", "* ------------ *",
-                      "*    TRY TO    *", "*  RECONNECT... *"};
+// English, German
+Screen SCREEN_WAITING[] = {{"* CONNECT YOUR *", "* DEVICE USING *", "* BLUETOOTH.... *",
+                            "* ------------ *", "* WAITING...... *"},
+                           {"* GERAET UEBER *", "*  BLUETOOTH   *", "* VERBINDEN.... *",
+                            "* ------------ *", "* WARTE........ *"}};
+Screen SCREEN_CONNECTED[] = {{"*  CONNECTION  *", "*  SUCCESSFUL  *", "* ------------ *",
+                              "*   READY TO   *", "*     PLAY     *"},
+                             {"*  VERBINDUNG  *", "* ERFOLGREICH  *", "* ------------ *",
+                              "*  BEREIT ZUR  *", "*  WIEDERGABE  *"}};
+Screen SCREEN_LOST[] = {{"*  CONNECTION  *", "*     LOST     *", "* ------------ *",
+                         "*    TRY TO    *", "*  RECONNECT... *"},
+                        {"*  VERBINDUNG  *", "*   VERLOREN   *", "* ------------ *",
+                         "*  BITTE NEU   *", "* VERBINDEN.... *"}};
 
-void drawScreen(Screen& screen) {
+void drawScreen(Screen (&screen)[2]) {
   canvas.clear();
-  for (int row = 0; row < ROWS; row++) canvas.drawText(row, screen[row]);
+  for (int row = 0; row < ROWS; row++) canvas.drawText(row, screen[german][row]);
 }
 
 struct TrackView {
@@ -547,7 +557,8 @@ bool isNight(const Settings& s) {
 }
 
 void drawClock(uint32_t elapsedMs) {
-  static const char* const DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  static const char* const DAYS[][2] = {{"SUN", "SO"}, {"MON", "MO"}, {"TUE", "DI"}, {"WED", "MI"},
+                                        {"THU", "DO"}, {"FRI", "FR"}, {"SAT", "SA"}};
   const time_t now = time(nullptr);
   tm t;
   localtime_r(&now, &t);
@@ -555,8 +566,12 @@ void drawClock(uint32_t elapsedMs) {
   canvas.clear();
   snprintf(text, sizeof(text), "%02d.%02d.%02d", t.tm_hour, t.tm_min, t.tm_sec);
   canvas.drawCentered(1, text);
-  snprintf(text, sizeof(text), "%s %04d-%02d-%02d", DAYS[t.tm_wday % 7],
-           t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+  const char* day = DAYS[t.tm_wday % 7][german];
+  if (german) {
+    snprintf(text, sizeof(text), "%s %02d.%02d.%04d", day, t.tm_mday, t.tm_mon + 1, t.tm_year + 1900);
+  } else {
+    snprintf(text, sizeof(text), "%s %04d-%02d-%02d", day, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+  }
   canvas.drawCentered(2, text);
   ticker.drawIdle(4, elapsedMs);
 }
@@ -564,10 +579,10 @@ void drawClock(uint32_t elapsedMs) {
 void drawSetup() {
   char line[24];
   canvas.clear();
-  canvas.drawCentered(0, "WIFI SETUP");
+  canvas.drawCentered(0, tr("WIFI SETUP", "WLAN EINRICHTEN"));
   toDisplayText(SETUP_SSID, line, sizeof(line));
   canvas.drawCentered(1, line);
-  snprintf(line, sizeof(line), "KEY %s", net::setupKey());
+  snprintf(line, sizeof(line), tr("KEY %s", "CODE %s"), net::setupKey());
   canvas.drawCentered(2, line);
   canvas.drawCentered(4, "192.168.4.1");
 }
@@ -579,32 +594,32 @@ void drawAddress() {
            static_cast<unsigned>(ip >> 8 & 255), static_cast<unsigned>(ip >> 16 & 255),
            static_cast<unsigned>(ip >> 24));
   canvas.clear();
-  canvas.drawCentered(1, "WIFI CONNECTED");
+  canvas.drawCentered(1, tr("WIFI CONNECTED", "WLAN VERBUNDEN"));
   canvas.drawCentered(3, line);
 }
 
 void drawJoin(Join join) {
   canvas.clear();
   if (join == Join::Trying) {
-    canvas.drawCentered(1, "CONNECTING");
-    canvas.drawCentered(2, "TO YOUR WIFI");
-    canvas.drawCentered(3, "PLEASE WAIT");
+    canvas.drawCentered(1, tr("CONNECTING", "VERBINDE"));
+    canvas.drawCentered(2, tr("TO YOUR WIFI", "MIT DEM WLAN"));
+    canvas.drawCentered(3, tr("PLEASE WAIT", "BITTE WARTEN"));
     return;
   }
-  canvas.drawCentered(0, "WIFI FAILED");
+  canvas.drawCentered(0, tr("WIFI FAILED", "WLAN-FEHLER"));
   canvas.drawCentered(1, "------------");
   switch (join) {
     case Join::NotFound:
-      canvas.drawCentered(2, "NETWORK");
-      canvas.drawCentered(3, "NOT FOUND");
+      canvas.drawCentered(2, tr("NETWORK", "NETZWERK"));
+      canvas.drawCentered(3, tr("NOT FOUND", "NICHT GEFUNDEN"));
       break;
     case Join::Password:
-      canvas.drawCentered(2, "CHECK THE");
-      canvas.drawCentered(3, "PASSWORD");
+      canvas.drawCentered(2, tr("CHECK THE", "PASSWORT"));
+      canvas.drawCentered(3, tr("PASSWORD", "BITTE PRUEFEN"));
       break;
     default:
-      canvas.drawCentered(2, "NO CONNECTION");
-      canvas.drawCentered(3, "TO THE ROUTER");
+      canvas.drawCentered(2, tr("NO CONNECTION", "KEINE VERBINDUNG"));
+      canvas.drawCentered(3, tr("TO THE ROUTER", "ZUM ROUTER"));
       break;
   }
 }
@@ -612,10 +627,10 @@ void drawJoin(Join join) {
 // ---- Main loop --------------------------------------------------------------
 
 enum class Scene { None, Waiting, Lost, Connected, Track, Title, Visual, Clock, Setup, Join, Address, Ticker, Volume, Saver,
-                   Message, Alarm, Update, Weather };
+                   Message, Alarm, Update, Weather, News };
 
 // These take turns without music.
-enum class Slot { Clock, Weather, Saver, Count };
+enum class Slot { Clock, Weather, News, Saver, Count };
 
 void showBoot() {
   const uint32_t start = millis();
@@ -653,6 +668,8 @@ void uiTask(void*) {
   Slot slot = Slot::Clock;
   uint32_t slotMs = 0;
   Weather weather = {};
+  News& news = *new News();  // large, too
+  int newsFirst = 0;  // first headline of this turn
   uint32_t connectedMs = 0;
   uint32_t volumeSeen = volumeVersion;
   int lastVolume = -1;  // not known yet
@@ -791,7 +808,10 @@ void uiTask(void*) {
     const bool saverRequest = app::nextSaver.exchange(false) && !isPlaying && settings.savers;
     const bool haveWeather = settings.showWeather && settings.place[0] && weatherGet(weather);
     const bool weatherRequest = app::weatherRequest.exchange(false) && !isPlaying && haveWeather;
-    if (saverRequest || weatherRequest) quietMs = now - IDLE_AFTER_MS;
+    const bool haveNews = settings.showNews && newsCount();
+    const bool newsRequest = app::newsRequest.exchange(false) && !isPlaying && haveNews;
+    const bool slotRequest = saverRequest || weatherRequest || newsRequest;
+    if (slotRequest) quietMs = now - IDLE_AFTER_MS;
 
     const Join join = net::join;
     Scene next;
@@ -818,17 +838,18 @@ void uiTask(void*) {
         uint8_t savers = settings.savers;
         if (!timeValid()) savers &= ~(1u << static_cast<int>(Saver::Clock));
         constexpr int SLOTS = static_cast<int>(Slot::Count);
-        const bool available[SLOTS] = {clockOn, haveWeather, savers != 0};
-        const uint32_t duration[SLOTS] = {CLOCK_MS, weatherPages(weather) * WEATHER_PAGE_MS, SAVER_MS};
+        const bool available[SLOTS] = {clockOn, haveWeather, haveNews, savers != 0};
+        const uint32_t duration[SLOTS] = {CLOCK_MS, weatherPages(weather) * WEATHER_PAGE_MS,
+                                          slot == Slot::News ? newsMs(news, newsFirst) : 0, SAVER_MS};
         if (!wasIdle) {
           slot = Slot::Clock;
           slotMs = now;
         }
         int current = static_cast<int>(slot);
         const bool saverGone = slot == Slot::Saver && !(savers >> static_cast<int>(stage.saver) & 1);
-        bool begin = saverRequest || weatherRequest;
+        bool begin = slotRequest;
         if (begin) {
-          current = static_cast<int>(saverRequest ? Slot::Saver : Slot::Weather);
+          current = static_cast<int>(saverRequest ? Slot::Saver : weatherRequest ? Slot::Weather : Slot::News);
         } else if (!available[current] || saverGone || now - slotMs >= duration[current]) {
           for (int i = 0; i < SLOTS && !begin; i++) {  // the last try is the same slot again
             current = (current + 1) % SLOTS;
@@ -839,12 +860,18 @@ void uiTask(void*) {
           slot = static_cast<Slot>(current);
           slotMs = now;
           if (slot == Slot::Saver) stage.next(savers);
+          if (slot == Slot::News) {
+            newsFirst += NEWS_ROUND;  // go on where the last turn ended
+            newsGet(news);
+            if (newsFirst >= news.count) newsFirst = 0;
+          }
         }
         if (available[current]) {
-          next = slot == Slot::Saver ? Scene::Saver : slot == Slot::Weather ? Scene::Weather : Scene::Clock;
+          static constexpr Scene SCENES[SLOTS] = {Scene::Clock, Scene::Weather, Scene::News, Scene::Saver};
+          next = SCENES[current];
         }
         // Without WiFi, the setup hint takes turns with everything else
-        if (!saverRequest && !weatherRequest && net::mode == NetMode::Setup && quiet / SETUP_ALTERNATE_MS % 4 == 1) {
+        if (!slotRequest && net::mode == NetMode::Setup && quiet / SETUP_ALTERNATE_MS % 4 == 1) {
           next = Scene::Setup;
         }
       }
@@ -897,6 +924,7 @@ void uiTask(void*) {
         break;
       case Scene::Update: drawUpdate(canvas, updatePercent); break;
       case Scene::Weather: drawWeather(canvas, weather, settings.place, now - slotMs); break;
+      case Scene::News: drawNews(canvas, news, newsFirst, now - slotMs); break;
       case Scene::Saver: stage.draw(UI_FRAME_MS); break;
       case Scene::Ticker:
         canvas.clear();
@@ -907,7 +935,7 @@ void uiTask(void*) {
     const bool animated = scene == Scene::Visual || scene == Scene::Ticker ||
                           scene == Scene::Volume || scene == Scene::Saver ||
                           scene == Scene::Message || scene == Scene::Alarm || scene == Scene::Update ||
-                          scene == Scene::Weather;  // has its own transitions
+                          scene == Scene::Weather || scene == Scene::News;  // have their own transitions
     if (dark) {
       canvas.clear();
     } else if (settings.flap && (scene == Scene::Title || scene == Scene::Track)) {
@@ -981,6 +1009,7 @@ void setup() {
 void loop() {
   net::loop();
   weatherLoop();
+  newsLoop();
   static int led = -1;
   static uint32_t seen = 0;
   if (seen != settingsVersion()) {

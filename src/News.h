@@ -1,0 +1,25 @@
+#pragma once
+// Headlines of an RSS feed and their pages on the display, no hardware.
+#include <stddef.h>
+#include <stdint.h>
+
+#include "Canvas.h"
+
+struct News {
+  static constexpr int MAX = 12;
+  static constexpr int TEXT = 192;
+  int count;
+  char title[MAX][TEXT];  // as shown on the display
+};
+
+// Reads the headlines of the feed, without videos; false if there are none, then out is
+// unchanged. A feed that is cut off gives the headlines before the cut.
+bool parseNews(const char* rss, News& out);
+
+constexpr int NEWS_ROUND = 5;  // headlines per turn
+constexpr uint32_t NEWS_INTRO_MS = 3000;
+constexpr uint32_t NEWS_PAGE_MS = 3000;  // plus the time per row
+constexpr uint32_t NEWS_ROW_MS = 1000;
+// Duration of a turn that starts with the headline first
+uint32_t newsMs(const News& news, int first);
+void drawNews(Canvas& canvas, const News& news, int first, uint32_t elapsedMs);

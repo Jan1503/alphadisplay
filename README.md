@@ -23,6 +23,8 @@ and streaks are in the film, not in the acrylic.*
 - **Seven screensavers** without music: Matrix rain, starfield, snake, fire, Game of Life,
   a big clock and animated ASCII art
 - **Weather** with animated pictures, wind, humidity, the next 16 hours and three days
+- **News**: the headlines of ZEIT ONLINE, flipping in like on a departure board
+- **English or German** texts on the display and in the web UI
 - **Volume display** when the phone changes the volume
 - **Night mode** that dims the display or turns it off
 - **Track info** with title, artist and album; long texts scroll, umlauts and accents are converted
@@ -137,6 +139,14 @@ weather then takes turns with the clock and the screensavers. It comes from
 [open-meteo.com](https://open-meteo.com) (no key needed), which gets the position of the place, rounded
 to about 1 km, every 15 minutes, but not while music plays.
 
+## News
+
+Turn on **Show headlines** in the web UI (it is off at first). Without music, five headlines at a time
+then take turns with the clock, the weather and the screensavers. The [feed of ZEIT ONLINE](https://newsfeed.zeit.de/index)
+is loaded every 15 minutes, but not while music plays. It is in German, and one of the few that still
+work without HTTPS, for which the ESP32 has too little memory left next to Bluetooth and WiFi. The
+headlines belong to ZEIT ONLINE; this is meant for private use at home.
+
 ## Updating over WiFi
 
 Open the web UI, choose `firmware.bin` under **Firmware** and press **Update**. The file is
@@ -173,6 +183,10 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 | `src/Savers.*` | Screensavers |
 | `src/Weather.*` | Reads the forecast and draws its pages |
 | `src/WeatherClient.*` | Loads the forecast |
+| `src/News.*` | Reads the headlines and draws them |
+| `src/NewsClient.*` | Loads the headlines |
+| `src/HttpGet.*` | Plain HTTP request that does not block |
+| `src/Language.h` | Switches between English and German texts |
 | `src/BoardLed.h` | RGB LED on the TinyPICO |
 | `src/Alarm.*` | Alarm time and chime |
 | `src/CoverArt.*` | Requests and collects the album cover |
@@ -186,11 +200,11 @@ Shortcuts app, use *Get Contents of URL* with method POST, the header and a form
 
 ### Tests
 
-`Canvas`, `Spectrum`, `Effects`, `Visuals`, `Savers`, `Weather` and `Alarm` do not depend on the hardware and are tested on a PC.
+`Canvas`, `Spectrum`, `Effects`, `Visuals`, `Savers`, `Weather`, `News` and `Alarm` do not depend on the hardware and are tested on a PC.
 Run `pio run` once to fetch the libraries, then:
 
 ```
-g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp src/CoverArt.cpp src/Weather.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
+g++ -std=c++17 -I.pio/libdeps/tinypico/arduinoFFT/src test/host/logic_test.cpp src/Canvas.cpp src/Spectrum.cpp src/Effects.cpp src/Savers.cpp src/Visuals.cpp src/Alarm.cpp src/CoverArt.cpp src/Weather.cpp src/News.cpp .pio/libdeps/tinypico/arduinoFFT/src/arduinoFFT.cpp -o logic_test
 ./logic_test
 ```
 

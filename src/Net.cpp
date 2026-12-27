@@ -11,6 +11,8 @@
 
 #include "Canvas.h"
 #include "FirmwareMark.h"
+#include "Language.h"
+#include "NewsClient.h"
 #include "State.h"
 #include "WeatherClient.h"
 #include "WebPage.h"
@@ -256,13 +258,15 @@ void receiveUpdate() {
       if (server.header("X-Alphadisplay") != "1") {
         updateError = "forbidden";
       } else if (app::playing) {
-        updateError = "Stop the music first";
+        updateError = tr("Stop the music first", "Bitte erst die Musik stoppen");
       } else if (onTrial) {
-        updateError = "The last update is still being checked, try again in a minute";
+        updateError = tr("The last update is still being checked, try again in a minute",
+                         "Das letzte Update wird noch geprüft, bitte in einer Minute nochmal versuchen");
       } else if (imageSize < 100000 || imageSize > esp_ota_get_next_update_partition(nullptr)->size) {
-        updateError = "This is not a firmware file";
+        updateError = tr("This is not a firmware file", "Das ist keine Firmware-Datei");
       } else if (!(image = static_cast<uint8_t*>(heap_caps_malloc(imageSize, MALLOC_CAP_SPIRAM)))) {
-        updateError = "Not enough memory, please restart the device";
+        updateError = tr("Not enough memory, please restart the device",
+                         "Zu wenig Speicher, bitte das Gerät neu starten");
       } else {
         updatePercent = 0;
         server.client().setTimeout(UPDATE_TIMEOUT_MS);
@@ -287,7 +291,7 @@ void receiveUpdate() {
 // Writes the received image, the running firmware stays untouched.
 bool installUpdate() {
   if (!mark.found()) {
-    updateError = "This is not an Alphadisplay firmware";
+    updateError = tr("This is not an Alphadisplay firmware", "Das ist keine Alphadisplay-Firmware");
     return false;
   }
   constexpr size_t CHUNK = 16384;
@@ -317,7 +321,7 @@ void finishUpdate() {
     endUpdate();
   }
   Serial.printf("Update: rejected, %s\n", updateError.c_str());
-  server.send(updateError == "forbidden" ? 403 : 400, "text/plain", updateError);
+  server.send(updateError == "forbidden" ? 403 : 400, "text/plain; charset=utf-8", updateError);
 }
 
 // ---- HTTP -------------------------------------------------------------------
@@ -413,6 +417,12 @@ void sendState() {
     json += ",\"sky\":";
     appendJson(json, describeWeather(weather.code));
   }
+  json += ",\"news\":";
+  json += s.showNews ? "true" : "false";
+  json += ",\"headlines\":";
+  json += newsCount();
+  json += ",\"german\":";
+  json += s.german ? "true" : "false";
   json += ",\"alarm\":";
   json += s.alarm ? "true" : "false";
   json += ",\"alarmTime\":";
@@ -475,6 +485,8 @@ void handleSet() {
   if (server.hasArg("ticker")) copyUtf8(s.ticker, server.arg("ticker").c_str(), sizeof(s.ticker));
   if (server.hasArg("led")) s.led = constrain(server.arg("led").toInt(), 0, 100);
   if (server.hasArg("weather")) s.showWeather = server.arg("weather") == "1";
+  if (server.hasArg("news")) s.showNews = server.arg("news") == "1";
+  if (server.hasArg("german")) s.german = server.arg("german") == "1";
   if (server.hasArg("place") && server.hasArg("lat") && server.hasArg("lon")) {
     copyUtf8(s.place, server.arg("place").c_str(), sizeof(s.place));
     s.latitude = constrain(server.arg("lat").toFloat(), -90.0f, 90.0f);
@@ -490,6 +502,7 @@ void handleAction() {
   if (action == "next") app::nextVisual = true;
   if (action == "saver") app::nextSaver = true;
   if (action == "weather") app::weatherRequest = true;
+  if (action == "news") app::newsRequest = true;
   if (action == "ticker") app::tickerRequest = true;
   if (action == "alarmtest") app::alarmCommand = app::AlarmCommand::Test;
   if (action == "alarmstop") app::alarmCommand = app::AlarmCommand::Stop;
@@ -505,7 +518,7 @@ void handleMessage() {
   if (!allowed()) return;
   const String text = server.arg("text");
   if (text.isEmpty()) {
-    server.send(400, "text/plain", "The text is missing");
+    server.send(400, "text/plain; charset=utf-8", tr("The text is missing", "Der Text fehlt"));
     return;
   }
   app::showMessage(text.c_str());
@@ -535,7 +548,7 @@ void sendNetworks() {
 void handleScan() {
   if (!allowed()) return;
   if (app::playing) {
-    server.send(409, "text/plain", "Stop the music first");
+    server.send(409, "text/plain; charset=utf-8", tr("Stop the music first", "Bitte erst die Musik stoppen"));
     return;
   }
   if (!scanning) scanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
@@ -549,7 +562,7 @@ void handleWifi() {
   const size_t passLen = newPass.length();
   if (newSsid.isEmpty() || newSsid.length() >= sizeof(ssid) ||
       (passLen != 0 && (passLen < 8 || passLen >= sizeof(pass)))) {
-    server.send(400, "text/plain", "Invalid name or password");
+    server.send(400, "text/plain; charset=utf-8", tr("Invalid name or password", "Name oder Passwort ungültig"));
     return;
   }
   Preferences prefs;
