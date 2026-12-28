@@ -6,14 +6,12 @@ A Bluetooth speaker with an 80-character, 16-segment LED display. It shows a liv
 spectrum while music plays, the track title when a new song starts, and a clock when
 nothing is playing. The display was hand-wired in 2009 and now runs on an ESP32.
 
-![The finished display behind its red acrylic front, showing time and date](docs/photos/front-panel.jpg)
+![The display on the wall, showing time and date](docs/photos/on-the-wall.jpg)
 
-*The display behind its new laser-cut front. The protective film is still on, so the scratches
-and streaks are in the film, not in the acrylic.*
-
-| | | |
-|---|---|---|
-| ![The display waiting for a Bluetooth connection](docs/photos/waiting-for-bluetooth.jpg) | ![Boot screen](docs/photos/boot-screen.jpg) | ![Clock with date](docs/photos/clock.jpg) |
+| | |
+|---|---|
+| ![Spectrum of the music](docs/photos/spectrum.jpg) | ![The display waiting for a Bluetooth connection](docs/photos/waiting-for-bluetooth.jpg) |
+| ![Boot screen](docs/photos/boot-screen.jpg) | ![Clock with date](docs/photos/clock.jpg) |
 
 ## Features
 
@@ -100,6 +98,10 @@ with calipers from the edges of the old panel. [`case/front_panel.py`](case/fron
    LightBurn. A blue diode laser cuts red acrylic but not clear or blue acrylic.
 3. Countersink the ten screw holes from the front by hand, unless the cutting service
    does it.
+
+![The new front panel, with the protective film still on](docs/photos/front-panel.jpg)
+
+*Fresh from the laser: the scratches are in the protective film, not in the acrylic.*
 
 To change the panel, edit the values at the top of the script and run
 `python case/front_panel.py` (needs Pillow and ezdxf).
